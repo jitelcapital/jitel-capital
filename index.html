@@ -4248,6 +4248,7 @@ function vSocios(){
   }
   inactivos.sort(function(a,b){return a[0].localeCompare(b[0]);});
   var w=D(null,null,null);var h2=document.createElement('h2');h2.style.cssText='color:var(--acc);font-size:20px;margin-bottom:8px';h2.textContent='Socios Inversores';w.appendChild(h2);
+  if(typeof isAdmin==='function'&&isAdmin())w.appendChild(BTN('ba','+ Nuevo socio',showNuevoSocio,{width:'100%',marginBottom:'10px',fontSize:'13px'}));
   var sgBanner=alertaSinGirarBanner();if(sgBanner)w.appendChild(sgBanner); // cobrado sin girar > 3 días
   var renderSocioCard=function(name,st2,dest,inactivo){
       var exp=false,pv=false;
@@ -4663,7 +4664,7 @@ var USO_LBL={tab_cobros:'Pestaña Cobros',tab_dashboard:'Pestaña Resumen',tab_l
   simulador:'🧮 Simulador',nuevo_mes:'Nuevo mes (abrir)',nuevo_mes_confirmado:'Nuevo mes confirmado',
   backup_csv:'Backup CSV exportado',backup_drive:'Backup a Drive (manual)',backup_importar:'Backup importado',
   whatsapp:'WhatsApp',imagen:'Imagen para compartir',giro:'Giro registrado',giro_anulado:'Giro anulado',
-  traspaso:'Traspaso (cierre)',extender:'Extender / actualizar',cerrar_prestamo:'Cerrar préstamo',corregir_periodo:'Corregir periodo',
+  traspaso:'Traspaso (cierre)',extender:'Extender / actualizar',cerrar_prestamo:'Cerrar préstamo',corregir_periodo:'Corregir periodo',socio_nuevo:'Nuevo socio',
   comprobante_adjuntar:'📎 Comprobante adjuntado',comprobante_reemplazar:'📎 Comprobante reemplazado',comprobante_ver:'📎 Comprobante visto'};
 function usoTablaEl(){
   var wrap=D(null,{marginTop:'16px',borderTop:'1px solid var(--bor)',paddingTop:'12px'},null);
@@ -5930,8 +5931,9 @@ function loadSTAsync(cb){
 // si un socio no tiene documento en la colección socios (ej. JULIAN), su email queda null.
 var SOCIOS_MAP={};
 function loadSociosMap(){
-  if(!FB.ready||!FB.db)return;
-  FB.db.collection('socios').get().then(function(snap){
+  if(!FB.ready||!FB.db)return Promise.resolve();
+  // Devuelve la promesa (ya resuelta con SOCIOS_MAP actualizado) para quien necesite esperarla (showNuevoSocio).
+  return FB.db.collection('socios').get().then(function(snap){
     var m={};
     snap.forEach(function(doc){
       var d=doc.data()||{};
@@ -6171,7 +6173,127 @@ function jitelSocioAdd(code,email,nombre){
     loadSociosMap(); // refresca SOCIOS_MAP para que el próximo guardado ya escriba su socio_email
   }).catch(function(e){console.error('Error creando socio:',e&&e.message);});
 }
-try{window.migrarAFirebase=migrarAFirebase;window.jitelBootstrapAdmin=jitelBootstrapAdmin;window.jitelLogout=jitelLogout;window.jitelSocioAdd=jitelSocioAdd;}catch(e){}
+// ── Alta de socio desde la UI (Socios → "+ Nuevo socio", solo admin) ──
+// 1) Crea el usuario en Firebase Auth con una SEGUNDA app (no cierra la sesión del admin),
+//    contraseña aleatoria, y le envía el correo para definir la suya. Si ya existe, sigue.
+// 2) socios/{code} igual que jitelSocioAdd (email minúsculas, nombre MAYÚSCULAS) + recarga SOCIOS_MAP.
+// 3) Rellena socio_email en sus préstamos que no lo tengan y los fuerza a subir (anula su huella base).
+// 4) Muestra link del portal + mensaje de bienvenida (sin clientes ni tasas).
+var PORTAL_SOCIO_URL='https://jitelcapital.github.io/jitel-capital/socio.html';
+function socioCodeDe(nombre){
+  return (nombre||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'');
+}
+function passAleatoria(){
+  var a=new Uint32Array(6),out='',i;
+  try{crypto.getRandomValues(a);}catch(e){for(i=0;i<a.length;i++)a[i]=Math.floor(Math.random()*4294967296);}
+  for(i=0;i<a.length;i++)out+=a[i].toString(36);
+  return out+'Aa1!';
+}
+function authSecundaria(){
+  var app=null,i;
+  for(i=0;i<firebase.apps.length;i++){if(firebase.apps[i].name==='altaSocio')app=firebase.apps[i];}
+  if(!app)app=firebase.initializeApp(FIREBASE_CONFIG,'altaSocio');
+  return app.auth();
+}
+function waBienvenidaSocio(nombre){
+  var n=nombre.charAt(0)+nombre.slice(1).toLowerCase();
+  return 'Hola '+n+' 👋, bienvenido a JiTel Capital.\n\n'+
+    'Ya tienes acceso a tu portal de socio, donde puedes ver tus préstamos, pagos y giros:\n'+PORTAL_SOCIO_URL+'\n\n'+
+    'Te llegó un correo para crear tu contraseña (revisa también spam). Luego entra al portal con tu correo y esa contraseña.\n\n'+
+    'Cualquier duda me escribes.';
+}
+function showNuevoSocio(){
+  if(!FB.ready||!FB.db||!isAdmin()){showToast('Solo admin puede crear socios');return;}
+  var st={nombre:'',email:'',err:'',busy:false,paso:''};
+  var cur=null;
+  function render(){
+    var m=D('modal',{maxWidth:'420px'},null);
+    var ttl=D(null,{fontSize:'17px',fontWeight:'700',color:'var(--acc)',marginBottom:'12px'},null);ttl.textContent='Nuevo socio';m.appendChild(ttl);
+    var l1=D(null,{fontSize:'12px',color:'var(--mut)',marginBottom:'4px'},null);l1.textContent='Nombre';m.appendChild(l1);
+    var nIn=INP({type:'text',value:st.nombre,placeholder:'Ej. VICTOR',autocapitalize:'characters',css:{width:'100%',marginBottom:'10px',textTransform:'uppercase'}});
+    nIn.addEventListener('input',function(e){st.nombre=e.target.value;});m.appendChild(nIn);
+    var l2=D(null,{fontSize:'12px',color:'var(--mut)',marginBottom:'4px'},null);l2.textContent='Correo';m.appendChild(l2);
+    var eIn=INP({type:'email',value:st.email,placeholder:'socio@correo.com',autocapitalize:'none',css:{width:'100%',marginBottom:'10px'}});
+    eIn.addEventListener('input',function(e){st.email=e.target.value;});m.appendChild(eIn);
+    if(st.err){var er=D(null,{fontSize:'12px',color:'var(--red)',marginBottom:'10px'},null);er.textContent=st.err;m.appendChild(er);}
+    if(st.busy){var bz=D(null,{fontSize:'12px',color:'var(--mut)',marginBottom:'10px'},null);bz.textContent='⏳ '+st.paso;m.appendChild(bz);}
+    var brow=D(null,{display:'flex',gap:'8px'},null);
+    brow.appendChild(BTN('bh','Cancelar',function(){if(!st.busy)closeModal();},{flex:'1'}));
+    var ok=BTN('ba',st.busy?'Creando…':'Crear socio',guardar,{flex:'1'});if(st.busy)ok.disabled=true;
+    brow.appendChild(ok);m.appendChild(brow);
+    return m;
+  }
+  function refresh(){var nw=render();if(cur&&AM)replModal(cur,nw);else showModal(nw);cur=nw;}
+  function fallo(msg){st.busy=false;st.err=msg;refresh();}
+  function guardar(){
+    if(st.busy)return;
+    var nombre=(st.nombre||'').trim().replace(/\s+/g,' ').toUpperCase();
+    var email=(st.email||'').trim().toLowerCase();
+    var code=socioCodeDe(nombre);
+    st.err='';
+    if(!nombre||!code)return fallo('Escribe el nombre del socio.');
+    if(!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email))return fallo('Correo inválido.');
+    if(SOCIOS_MAP.hasOwnProperty(nombre))return fallo('Ya existe un socio llamado '+nombre+'.');
+    for(var k in SOCIOS_MAP){if(SOCIOS_MAP.hasOwnProperty(k)&&SOCIOS_MAP[k]===email)return fallo('Ese correo ya es de '+k+'.');}
+    st.busy=true;st.paso='Verificando…';refresh();
+    var ref=FB.db.collection('socios').doc(code);
+    ref.get().then(function(doc){
+      if(doc.exists)throw {jitel:'Ya existe un socio con el código "'+code+'" ('+((doc.data()||{}).nombre||'')+').'};
+      st.paso='Creando acceso…';refresh();
+      var au=authSecundaria();
+      return au.setPersistence(firebase.auth.Auth.Persistence.NONE).catch(function(){})
+        .then(function(){return au.createUserWithEmailAndPassword(email,passAleatoria());})
+        .catch(function(e){
+          if(e&&e.code==='auth/email-already-in-use')return null; // ya tenía cuenta: seguimos
+          throw {jitel:'No se pudo crear el acceso: '+((e&&e.message)||e)};
+        })
+        .then(function(){
+          st.paso='Enviando correo de contraseña…';refresh();
+          return au.sendPasswordResetEmail(email).catch(function(e){console.warn('[altaSocio] reset email:',e&&e.message);st.resetFallo=true;});
+        })
+        .then(function(){return au.signOut().catch(function(){});});
+    }).then(function(){
+      st.paso='Guardando socio…';refresh();
+      return ref.set({email:email,nombre:nombre,createdAt:Date.now()});
+    }).then(function(){
+      return loadSociosMap();
+    }).then(function(){
+      SOCIOS_MAP[nombre]=email; // por si la recarga falló
+      var n=0,i;
+      for(i=0;i<ST.loans.length;i++){
+        var l=ST.loans[i];
+        if((l.socio||'').toUpperCase()===nombre&&!l.socio_email){
+          l.socio_email=email;
+          if(l.id)_fbBase[l.id]='__forzar__'; // huella distinta → fbPushAll lo sube sí o sí
+          n++;
+        }
+      }
+      if(n>0)saveST();
+      registrarUso('socio_nuevo');
+      exito(nombre,email,n);
+    }).catch(function(e){
+      console.error('[altaSocio]',e);
+      fallo((e&&e.jitel)||('Error: '+((e&&e.message)||e)));
+    });
+  }
+  function exito(nombre,email,n){
+    var msg=waBienvenidaSocio(nombre);
+    var m=D('modal',{maxWidth:'420px'},null);
+    var ico=D(null,{fontSize:'36px',textAlign:'center',marginBottom:'8px'},null);ico.textContent='✅';m.appendChild(ico);
+    var t=D(null,{fontSize:'17px',fontWeight:'700',color:'var(--grn)',textAlign:'center',marginBottom:'6px'},null);t.textContent='Socio '+nombre+' creado';m.appendChild(t);
+    var sub=D(null,{fontSize:'12px',color:'var(--mut)',textAlign:'center',marginBottom:'12px',lineHeight:'1.5'},null);
+    sub.textContent=email+(st.resetFallo?' · ⚠️ no se pudo enviar el correo de contraseña':' · correo de contraseña enviado')+(n>0?' · '+n+' préstamo'+(n!==1?'s':'')+' vinculado'+(n!==1?'s':''):'');
+    m.appendChild(sub);
+    var pvb=D('pvb',{marginBottom:'10px'},null);pvb.textContent=msg;m.appendChild(pvb);
+    var brow=D(null,{display:'flex',gap:'6px',flexWrap:'wrap',marginBottom:'8px'},null);
+    brow.appendChild(mkWaBtn(msg,{flex:'1'}));brow.appendChild(mkCpBtn(msg));
+    m.appendChild(brow);
+    m.appendChild(BTN('bh','Listo',function(){closeModal();renderApp();},{width:'100%'}));
+    replModal(cur,m);cur=m;
+  }
+  refresh();
+}
+try{window.migrarAFirebase=migrarAFirebase;window.jitelBootstrapAdmin=jitelBootstrapAdmin;window.jitelLogout=jitelLogout;window.jitelSocioAdd=jitelSocioAdd;window.showNuevoSocio=showNuevoSocio;}catch(e){}
 
 // ── Indicador de sincronización en topbar (☁️ Firestore / 🔄 Sincronizando / 💾 Local) ──
 function syncInd(state){

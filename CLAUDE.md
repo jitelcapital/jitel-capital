@@ -28,7 +28,7 @@ Los préstamos generan interés mensual cobrado al cliente (`int_socio + int_pro
 | **Cobros** | Vista del mes agrupada por día de cobro (acordeones). Pago rápido/por grupo, toggle "Cobré", botón "🏦 Pagué socio" (abre el modal de giro), sumador temporal, mensaje multi-día. Sección "📦 Pendientes del mes anterior" (cuotas arrastradas) y aviso "Cobrado sin girar hace más de 3 días". Los préstamos que aún no se cobran (`!isCollectable`) se ven en su día como tarjeta atenuada "🆕 Nuevo" (ver `vCobros` en "Traspasos y cierre de préstamos"). |
 | **Resumen** | Dashboard ejecutivo: capital activo, ganancia mensual, mora, KPIs, "💸 Adelantos por recuperar", gráfico histórico SVG (últimos 6 meses), preferencias, backup Google Drive, "Nuevo mes" (cierre mensual). |
 | **Préstamos** | Lista completa (activos + cerrados) con búsqueda y filtros. Cada fila abre `showLoanDetail`: historial de pagos, registrar pago (con periodo), Actualizar/Extender (plazo, mes de inicio, socio, tasas) y cerrar préstamo. |
-| **Socios** | Por socio: capital, interés mensual, préstamos, finalizados, sección **Giros** por mes, historial mensual (`ST.snapshots`), botón "🏦 Registrar giro", imagen paginada para WhatsApp. Aviso "Cobrado sin girar" arriba. Los socios inactivos van al final en una sección plegada (ver "Socios inactivos"). |
+| **Socios** | Botón "+ Nuevo socio" arriba (solo admin, `showNuevoSocio`; ver "Alta de socios" en Firebase). Por socio: capital, interés mensual, préstamos, finalizados, sección **Giros** por mes, historial mensual (`ST.snapshots`), botón "🏦 Registrar giro", imagen paginada para WhatsApp. Aviso "Cobrado sin girar" arriba. Los socios inactivos van al final en una sección plegada (ver "Socios inactivos"). |
 | **Clientes** | Por cliente/responsable: préstamos activos, cuota total mensual. Imagen paginada (10 filas/página) con estado de cuenta. |
 
 ---
@@ -286,7 +286,7 @@ Cuando `socio === 'JULIAN'` e `int_socio === 0`, el préstamo es **directo del p
 
 **Estructura Firestore**:
 - `usuarios/{uid}` → `{ perfil: { nombre, rol:'admin'|'socio'|'cliente', socioNombre } }`
-- `socios/{code}` → `{ email, nombre, createdAt }` — se crea con `jitelSocioAdd(code, email, NOMBRE)`; alimenta `SOCIOS_MAP` (nombre → email)
+- `socios/{code}` → `{ email, nombre, createdAt }` — se crea desde Socios → "+ Nuevo socio" (`showNuevoSocio`) o con `jitelSocioAdd(code, email, NOMBRE)` en consola; alimenta `SOCIOS_MAP` (nombre → email)
 - `prestamos/{loanId}` → todos los campos de un loan + `socio_email`
 - `giros/{giroId}` → giros a socios (solo creación)
 - `config/global` → `{ currMk, archives, snapshots, updatedAt, version }`. `version` sube en 1 en cada guardado (ver "Control de versión")
@@ -317,15 +317,23 @@ Cuando `socio === 'JULIAN'` e `int_socio === 0`, el préstamo es **directo del p
 
 Cualquier cambio de código que lea o escriba Firestore debe respetar estas reglas. En particular: desde `socio.html` las consultas a `prestamos`, `giros`, `comprobantes_idx` y `socios` deben filtrar por el correo del socio (`where socio_email == …` / `where email == …`), porque una consulta que pueda devolver documentos ajenos se rechaza completa; nunca hacer `update`/`delete` en `giros`; y todo lo que se escriba en `portal_clientes` es público.
 
-**Funciones de consola** (expuestas en `window`): `migrarAFirebase()`, `jitelBootstrapAdmin('Julián')`, `jitelSocioAdd(code, email, NOMBRE)`, `jitelLogout()`.
+**Funciones de consola** (expuestas en `window`): `migrarAFirebase()`, `jitelBootstrapAdmin('Julián')`, `jitelSocioAdd(code, email, NOMBRE)`, `showNuevoSocio()`, `jitelLogout()`.
 - `jitelBootstrapAdmin` **ya no funciona con las reglas vigentes**: escribía el propio `usuarios/{uid}` desde un usuario que aún no era admin, y eso ya no está permitido. El admin ya existe; un perfil nuevo se crea desde Firebase Console o con una sesión admin.
 - `migrarAFirebase` escribe `config/global` sin `version`, así que la regla vigente la rechaza. Es una herramienta de la migración inicial, que ya se hizo.
 - `jitelSocioAdd` guarda el email con `trim()` y `toLowerCase()`, porque las reglas comparan contra el correo de la sesión en minúsculas.
 
+### Alta de socios (`showNuevoSocio`, Socios → "+ Nuevo socio", solo admin)
+- Pide **nombre** y **correo**. Valida: nombre no vacío, correo con formato válido, nombre no repetido en `SOCIOS_MAP`, correo no usado por otro socio, y que `socios/{code}` no exista. `code = socioCodeDe(nombre)` (minúsculas, sin tildes ni espacios: "JUAN PABLO" → `juanpablo`).
+- **Auth**: crea el usuario con una **segunda app** de Firebase (`authSecundaria()`, `initializeApp(FIREBASE_CONFIG,'altaSocio')`, persistencia `NONE`) para **no cerrar la sesión del admin**; contraseña aleatoria (`passAleatoria`) y luego `sendPasswordResetEmail` para que el socio defina la suya; al final `signOut` de la app secundaria. Si el correo ya existe en Auth (`auth/email-already-in-use`) sigue sin error y igual envía el correo. No crea `usuarios/{uid}`: `socio.html` solo necesita la sesión y `socios.email`.
+- **Firestore**: `socios/{code} = {email (minúsculas), nombre (MAYÚSCULAS), createdAt}` (igual que `jitelSocioAdd`) y espera `loadSociosMap()` (devuelve una promesa).
+- **Préstamos existentes**: a los de ese socio sin `socio_email` les pone el correo y marca su `_fbBase[id]` con una huella imposible, para que `fbPushAll` los suba aunque su huella no haya cambiado; luego `saveST()`.
+- Al terminar muestra el mensaje de bienvenida (`waBienvenidaSocio`: link del portal `PORTAL_SOCIO_URL` + aviso del correo de contraseña) con 📲 WhatsApp / 📋 Copiar. **Sin datos de clientes ni tasas.** Métrica `socio_nuevo`.
+- `jitelSocioAdd` se mantiene para la consola (no toca Auth ni préstamos).
+
 ### Métricas de uso (`registrarUso(clave)`)
 - Suma 1 al campo `clave` de `uso/{YYYY-MM}` (mes de la fecha del dispositivo, `usoMkHoy`) con `set({clave: FieldValue.increment(1)}, {merge:true})`. Solo si `FB.ready` e `isAdmin()`; claves `[a-z0-9_]`.
 - Va **directo a Firestore, sin esperar**: no pasa por `saveST`, no toca `config/global` ni su `version`, y todo va en `try/catch` + `.catch` → nunca rompe ni bloquea la UI. Sin Firebase (`bootLegacyLocal`) no hace nada.
-- Claves y dónde se registran: `tab_<id>` (navbar), `nuevo` (abrir +Nuevo), `nuevo_guardado` / `nuevo_guardado_continuacion`, `nuevo_cancelado` (el modal de +Nuevo se cerró o reemplazó sin guardar, vía `_alCerrarModal`), `simulador` (`showCalculadora`), `nuevo_mes` (abrir `showReset`) y `nuevo_mes_confirmado` (`doReset`), `backup_csv` (`exportBackupCSV`), `backup_drive` (`gdriveManualBackup`; el automático no cuenta), `backup_importar`, `whatsapp` (`openWhatsApp`), `imagen` (`showImageViewer`), `giro` / `giro_anulado` (`registrarGiro`), `cerrar_prestamo` y `traspaso` (cierre con `cierre_tipo='traspaso'`), `extender` (guardar Actualizar/Extender), `corregir_periodo` (`corregirPeriodoPago` exitoso).
+- Claves y dónde se registran: `tab_<id>` (navbar), `nuevo` (abrir +Nuevo), `nuevo_guardado` / `nuevo_guardado_continuacion`, `nuevo_cancelado` (el modal de +Nuevo se cerró o reemplazó sin guardar, vía `_alCerrarModal`), `simulador` (`showCalculadora`), `nuevo_mes` (abrir `showReset`) y `nuevo_mes_confirmado` (`doReset`), `backup_csv` (`exportBackupCSV`), `backup_drive` (`gdriveManualBackup`; el automático no cuenta), `backup_importar`, `whatsapp` (`openWhatsApp`), `imagen` (`showImageViewer`), `giro` / `giro_anulado` (`registrarGiro`), `cerrar_prestamo` y `traspaso` (cierre con `cierre_tipo='traspaso'`), `extender` (guardar Actualizar/Extender), `corregir_periodo` (`corregirPeriodoPago` exitoso), `socio_nuevo` (alta exitosa en `showNuevoSocio`).
 - `_alCerrarModal`: callback de un solo uso que `closeModal` ejecuta (también cuando `showModal` reemplaza el modal abierto).
 - Vista: 🗄️ Backup (`showBackupModal`) → tabla "📈 Uso de la app" (`usoTablaEl`) con los conteos del mes actual y del anterior; etiquetas en `USO_LBL` (las claves sin etiqueta se muestran tal cual).
 - Para agregar una métrica nueva: llamar `registrarUso('clave')` y agregar su etiqueta en `USO_LBL`.
