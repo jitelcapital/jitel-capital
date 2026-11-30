@@ -6198,9 +6198,11 @@ function authSecundaria(){
 function waBienvenidaSocio(nombre){
   var n=nombre.charAt(0)+nombre.slice(1).toLowerCase();
   return 'Hola '+n+' 👋, bienvenido a JiTel Capital.\n\n'+
-    'Ya tienes acceso a tu portal de socio, donde puedes ver tus préstamos, pagos y giros:\n'+PORTAL_SOCIO_URL+'\n\n'+
-    'Te llegó un correo para crear tu contraseña (revisa también spam). Luego entra al portal con tu correo y esa contraseña.\n\n'+
-    'Cualquier duda me escribes.';
+    'Ya tienes un portal donde puedes ver tus préstamos, pagos y giros. Para entrar:\n\n'+
+    '1) Te llegará un correo de noreply@jitel-capital.firebaseapp.com (si no lo ves, revisa spam).\n'+
+    '2) Abre el enlace del correo y crea tu contraseña. El enlace vence en 1 hora.\n'+
+    '3) Entra a tu portal con tu correo y esa contraseña:\n'+PORTAL_SOCIO_URL+'\n\n'+
+    'Si el enlace se vence o tienes cualquier duda, me escribes.';
 }
 function showNuevoSocio(){
   if(!FB.ready||!FB.db||!isAdmin()){showToast('Solo admin puede crear socios');return;}
@@ -6249,7 +6251,18 @@ function showNuevoSocio(){
         })
         .then(function(){
           st.paso='Enviando correo de contraseña…';refresh();
-          return au.sendPasswordResetEmail(email).catch(function(e){console.warn('[altaSocio] reset email:',e&&e.message);st.resetFallo=true;});
+          // Correo en español y, tras crear la contraseña, botón "Continuar" hacia socio.html.
+          // Si el dominio de PORTAL_SOCIO_URL no está en Authentication → Dominios autorizados,
+          // Firebase rechaza con auth/unauthorized-continue-uri: se reintenta sin continueUrl.
+          au.languageCode='es';
+          return au.sendPasswordResetEmail(email,{url:PORTAL_SOCIO_URL,handleCodeInApp:false}).catch(function(e){
+            if(e&&(e.code==='auth/unauthorized-continue-uri'||e.code==='auth/invalid-continue-uri')){
+              console.warn('[altaSocio] dominio del portal no autorizado en Firebase; se envía sin botón Continuar');
+              st.sinContinuar=true;
+              return au.sendPasswordResetEmail(email);
+            }
+            throw e;
+          }).catch(function(e){console.warn('[altaSocio] reset email:',e&&e.message);st.resetFallo=true;});
         })
         .then(function(){return au.signOut().catch(function(){});});
     }).then(function(){
@@ -6282,7 +6295,7 @@ function showNuevoSocio(){
     var ico=D(null,{fontSize:'36px',textAlign:'center',marginBottom:'8px'},null);ico.textContent='✅';m.appendChild(ico);
     var t=D(null,{fontSize:'17px',fontWeight:'700',color:'var(--grn)',textAlign:'center',marginBottom:'6px'},null);t.textContent='Socio '+nombre+' creado';m.appendChild(t);
     var sub=D(null,{fontSize:'12px',color:'var(--mut)',textAlign:'center',marginBottom:'12px',lineHeight:'1.5'},null);
-    sub.textContent=email+(st.resetFallo?' · ⚠️ no se pudo enviar el correo de contraseña':' · correo de contraseña enviado')+(n>0?' · '+n+' préstamo'+(n!==1?'s':'')+' vinculado'+(n!==1?'s':''):'');
+    sub.textContent=email+(st.resetFallo?' · ⚠️ no se pudo enviar el correo de contraseña':' · correo de contraseña enviado'+(st.sinContinuar?' (sin botón Continuar: autoriza jitelcapital.github.io en Firebase)':''))+(n>0?' · '+n+' préstamo'+(n!==1?'s':'')+' vinculado'+(n!==1?'s':''):'');
     m.appendChild(sub);
     var pvb=D('pvb',{marginBottom:'10px'},null);pvb.textContent=msg;m.appendChild(pvb);
     var brow=D(null,{display:'flex',gap:'6px',flexWrap:'wrap',marginBottom:'8px'},null);
