@@ -241,6 +241,7 @@ input[type=email]:focus,input[type=password]:focus{border-color:var(--acc)}
 
   // ── Inicializar Firebase ──
   var auth,db;
+  var PORTAL_URL='https://jitelcapital.github.io/jitel-capital/socio.html'; // continueUrl del correo de contraseña
   try{
     firebase.initializeApp(FIREBASE_CONFIG);
     auth=firebase.auth();
@@ -362,7 +363,34 @@ input[type=email]:focus,input[type=password]:focus{border-color:var(--acc)}
 
     wrap.appendChild(card);
     wrap.appendChild(el('div',null,{fontSize:'11px',color:'var(--mut)',textAlign:'center',marginTop:'14px',lineHeight:'1.5'},'Acceso restringido. Solo para socios registrados.'));
-    wrap.appendChild(el('div',null,{fontSize:'11px',color:'var(--mut)',textAlign:'center',marginTop:'6px',lineHeight:'1.5'},'¿Olvidaste tu contraseña? Contacta al administrador.'));
+    // ── ¿Olvidaste tu contraseña? — mismo correo que showNuevoSocio (index.html): español y
+    // botón "Continuar" hacia este portal. El aviso es siempre el mismo, exista o no la cuenta.
+    var olvWrap=el('div',null,{textAlign:'center',marginTop:'10px'},null);
+    var olvLink=el('a',null,{fontSize:'12px',color:'var(--acc)',cursor:'pointer',textDecoration:'underline'},'¿Olvidaste tu contraseña?');
+    olvLink.setAttribute('href','#');olvLink.setAttribute('role','button');
+    var olvMsg=el('div',null,{fontSize:'11px',color:'var(--mut)',marginTop:'6px',lineHeight:'1.5'},'');
+    var olvEnviando=false;
+    olvLink.addEventListener('click',function(e){
+      e.preventDefault();
+      if(olvEnviando)return;
+      var em=(emInp.value||'').trim().toLowerCase();
+      if(!em||!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(em)){
+        olvMsg.style.color='var(--red)';
+        olvMsg.textContent='Escribe arriba tu correo y vuelve a tocar "¿Olvidaste tu contraseña?".';
+        emInp.focus();return;
+      }
+      olvEnviando=true;olvMsg.style.color='var(--mut)';olvMsg.textContent='Enviando…';
+      var aviso='Si el correo está registrado, te llegará un enlace para crear una nueva contraseña (revisa spam).';
+      auth.languageCode='es';
+      auth.sendPasswordResetEmail(em,{url:PORTAL_URL,handleCodeInApp:false}).catch(function(err){
+        // Dominio no autorizado en Firebase: se reenvía sin botón "Continuar".
+        if(err&&(err.code==='auth/unauthorized-continue-uri'||err.code==='auth/invalid-continue-uri'))return auth.sendPasswordResetEmail(em);
+        throw err;
+      }).catch(function(err){console.warn('[reset]',err&&err.code);}) // nunca revela si la cuenta existe
+        .then(function(){olvEnviando=false;olvMsg.style.color='var(--mut)';olvMsg.textContent=aviso;});
+    });
+    olvWrap.appendChild(olvLink);olvWrap.appendChild(olvMsg);
+    wrap.appendChild(olvWrap);
     G.appendChild(wrap);
     setTimeout(function(){emInp.focus();},150);
   }

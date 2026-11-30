@@ -329,6 +329,7 @@ Cualquier cambio de código que lea o escriba Firestore debe respetar estas regl
 - **Préstamos existentes**: a los de ese socio sin `socio_email` les pone el correo y marca su `_fbBase[id]` con una huella imposible, para que `fbPushAll` los suba aunque su huella no haya cambiado; luego `saveST()`.
 - Al terminar muestra el mensaje de bienvenida (`waBienvenidaSocio`: pasos 1) correo de `noreply@jitel-capital.firebaseapp.com`, revisar spam; 2) crear la contraseña, el enlace vence en 1 hora; 3) entrar con correo y contraseña a `PORTAL_SOCIO_URL`) con 📲 WhatsApp / 📋 Copiar. **Sin datos de clientes ni tasas.** Métrica `socio_nuevo`.
 - `jitelSocioAdd` se mantiene para la consola (no toca Auth ni préstamos).
+- **`socio.html` → "¿Olvidaste tu contraseña?"** (enlace bajo el login): usa el correo escrito en el campo (si está vacío o mal escrito, pide escribirlo) y llama `sendPasswordResetEmail(email, {url: PORTAL_URL})` con `languageCode='es'`, con el mismo reintento sin `url` si el dominio no está autorizado. Siempre muestra "Si el correo está registrado, te llegará un enlace… (revisa spam)", exista o no la cuenta y aunque falle (no revela qué correos tienen cuenta).
 
 ### Métricas de uso (`registrarUso(clave)`)
 - Suma 1 al campo `clave` de `uso/{YYYY-MM}` (mes de la fecha del dispositivo, `usoMkHoy`) con `set({clave: FieldValue.increment(1)}, {merge:true})`. Solo si `FB.ready` e `isAdmin()`; claves `[a-z0-9_]`.
