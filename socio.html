@@ -823,15 +823,16 @@ input[type=email]:focus,input[type=password]:focus{border-color:var(--acc)}
   // socio, la continuación y el original se compensan solos. Sin nombres de clientes.
   function mesCierre(l){return mkFromFecha(l.fecha_cierre)||loanEndMk(l);}
   function movimientoDelMes(allLoans,mk){
-    var nuevos=[],cerrados=[],i,capN=0,capC=0;
+    // Regalos de solo intereses: se listan, pero su capital (de referencia) no entra ni sale del socio.
+    var nuevos=[],cerrados=[],i,capN=0,capC=0,hayRegalo=false;
     for(i=0;i<allLoans.length;i++){
-      var l=allLoans[i];
-      if(l.mes_comienzo===mk){nuevos.push(l);capN+=montoCOP(l);}
-      if(l.status==='paid'&&mesCierre(l)===mk){cerrados.push(l);capC+=montoCOP(l);}
+      var l=allLoans[i],ref=esRegaloIntereses(l);
+      if(l.mes_comienzo===mk){nuevos.push(l);if(ref)hayRegalo=true;else capN+=montoCOP(l);}
+      if(l.status==='paid'&&mesCierre(l)===mk){cerrados.push(l);if(ref)hayRegalo=true;else capC+=montoCOP(l);}
     }
     var byDia=function(a,b){return (a.dia||0)-(b.dia||0);};
     nuevos.sort(byDia);cerrados.sort(byDia);
-    return {nuevos:nuevos,cerrados:cerrados,capNuevos:capN,capCerrados:capC,neto:capN-capC};
+    return {nuevos:nuevos,cerrados:cerrados,capNuevos:capN,capCerrados:capC,neto:capN-capC,hayRegalo:hayRegalo};
   }
   function movimientoMesCard(allLoans,currMk){
     var card=el('div','card',null,null);
@@ -866,6 +867,7 @@ input[type=email]:focus,input[type=password]:focus{border-color:var(--acc)}
       var netoTxt=(mv.neto>0?'+':mv.neto<0?'−':'')+COP(Math.abs(mv.neto));
       g.appendChild(caja('neto','Capital neto',netoTxt,mv.neto>0?'entró':mv.neto<0?'salió':'sin cambio',mv.neto>0?'var(--grn)':mv.neto<0?'var(--red)':'var(--mut)'));
       card.appendChild(g);
+      if(mv.hayRegalo)card.appendChild(el('div',null,{fontSize:'11px',color:'var(--acc)',marginTop:'8px'},'🎁 Incluye regalos de solo intereses: su capital de referencia no cuenta en el capital.'));
       function lista(titulo,arr,cerr){
         var w=el('div',null,{marginTop:'10px'},null);
         w.appendChild(el('div',null,{fontSize:'11px',fontWeight:'700',color:'var(--mut)',textTransform:'uppercase',letterSpacing:'.5px',marginBottom:'4px'},titulo));
@@ -877,7 +879,8 @@ input[type=email]:focus,input[type=password]:focus{border-color:var(--acc)}
           lf.appendChild(el('div',null,{fontWeight:'600'},'Día '+(l.dia||'?')));
           lf.appendChild(el('div',null,{fontSize:'11px',color:'var(--mut)'},cerr?(l.fecha_cierre?('Cerrado el '+(l.fecha_cierre+'').slice(0,10)):('Cerrado en '+mesLargo(mesCierre(l)))):fmtPeriodo(l)));
           r.appendChild(lf);
-          r.appendChild(el('div','mn',{fontWeight:'700',color:cerr?'var(--red)':'var(--grn)',flexShrink:'0'},(cerr?'−':'+')+COP(montoCOP(l))));
+          if(esRegaloIntereses(l))r.appendChild(el('div','mn',{fontWeight:'700',color:'var(--acc)',flexShrink:'0',textAlign:'right'},'🎁 ref. '+COP(montoCOP(l))));
+          else r.appendChild(el('div','mn',{fontWeight:'700',color:cerr?'var(--red)':'var(--grn)',flexShrink:'0'},(cerr?'−':'+')+COP(montoCOP(l))));
           w.appendChild(r);
         }
         return w;
