@@ -158,6 +158,25 @@ input[type=email]:focus,input[type=password]:focus{border-color:var(--acc)}
   var COP=function(n){return new Intl.NumberFormat('es-CO',{style:'currency',currency:'COP',maximumFractionDigits:0}).format(n||0);};
   // ── Moneda: soporte USD con tasa fija. Sin moneda/tasa_cambio → COP puro (fx=1, sin cambios). ──
   function isUSD(l){return !!(l&&l.moneda==='USD');}
+  // ── Préstamos de regalo (campo regalo, ver index.html). Nunca muestra cliente ni int_propio. ──
+  var REGALO_OC={boda:['💍','Boda'],baby_shower:['🍼','Baby shower'],bautizo:['🕊️','Bautizo'],cumpleanos:['🎂','Cumpleaños'],grado:['🎓','Grado']};
+  function esRegalo(l){return !!(l&&l.regalo&&typeof l.regalo==='object');}
+  function esRegaloIntereses(l){return esRegalo(l)&&l.regalo.tipo==='intereses';}
+  function nombreBonito(s){return (s||'').trim().split(/\s+/).map(function(w){return w?w.charAt(0).toUpperCase()+w.slice(1).toLowerCase():w;}).join(' ');}
+  function regaloOcasionTxt(r){
+    if(r.ocasion==='otro')return ((r.ocasion_emoji||'').trim()||'🎁')+' '+((r.ocasion_otro||'').trim()||'Ocasión especial');
+    var o=REGALO_OC[r.ocasion];return o?o[0]+' '+o[1]:'🎁';
+  }
+  // Bloque "🎁 Regalo de <de> · <ocasión>" + dedicatoria (+ nota si es de solo intereses).
+  function regaloEl(l,cerrado){
+    var r=l.regalo,de=nombreBonito(r.de||'Julian');
+    var w=el('div',null,{background:'rgba(233,160,32,.10)',border:'1px solid var(--acc)',borderRadius:'10px',padding:'8px 10px',marginBottom:'6px'},null);
+    w.appendChild(el('div',null,{fontSize:'12px',fontWeight:'700',color:'var(--acc)'},'🎁 Regalo de '+de+' · '+regaloOcasionTxt(r)));
+    if(r.beneficiario)w.appendChild(el('div',null,{fontSize:'11px',color:'var(--mut)',marginTop:'2px'},'Para '+r.beneficiario));
+    if(r.dedicatoria)w.appendChild(el('div',null,{fontSize:'12px',fontStyle:'italic',color:'var(--txt)',marginTop:'4px',lineHeight:'1.45',whiteSpace:'pre-wrap',wordBreak:'break-word'},'“'+r.dedicatoria+'”'));
+    if(r.tipo==='intereses')w.appendChild(el('div',null,{fontSize:'11px',color:'var(--acc)',marginTop:'4px'},cerrado?'El capital regresó a '+nombreBonito(r.capital_regresa_a||r.de)+' al finalizar.':'El capital regresa a '+de+' al finalizar.'));
+    return w;
+  }
   function fxRate(l){return isUSD(l)?(+l.tasa_cambio||0):1;}   // COP por 1 USD (1 para COP)
   function montoCOP(l){return (l.monto||0)*fxRate(l);}         // capital del préstamo en COP
   function toCOP(l,amt){return (amt||0)*fxRate(l);}            // convierte un monto nativo → COP
@@ -606,11 +625,13 @@ input[type=email]:focus,input[type=password]:focus{border-color:var(--acc)}
             rankTag.appendChild(el('span',null,null,rankInfo.label));
             linfo.appendChild(rankTag);
           }
+          if(esRegalo(ln))linfo.appendChild(regaloEl(ln,false));
+          var capLbl=esRegaloIntereses(ln)?'Capital de referencia':'Capital';
           if(isUSD(ln)){
             // Badge USD + capital e interés con IGUAL jerarquía COP/USD (dos líneas mismo tamaño).
             linfo.appendChild(el('div',null,{display:'inline-flex',alignItems:'center',fontSize:'9px',fontWeight:'700',color:'var(--acc)',background:'rgba(233,160,32,.14)',border:'1px solid var(--acc)',borderRadius:'20px',padding:'1px 8px',marginBottom:'5px'},'USD'));
             var capW=el('div',null,{marginBottom:'3px'},null);
-            capW.appendChild(el('div',null,{fontSize:'11px',color:'var(--mut)'},'Capital:'));
+            capW.appendChild(el('div',null,{fontSize:'11px',color:'var(--mut)'},capLbl+':'));
             capW.appendChild(dualMoneyEl(ln,ln.monto,{fontSize:'13px',fontWeight:'700'}));
             linfo.appendChild(capW);
             var intW=el('div',null,null,null);
@@ -618,7 +639,7 @@ input[type=email]:focus,input[type=password]:focus{border-color:var(--acc)}
             intW.appendChild(dualMoneyEl(ln,intSocio,{fontSize:'12px',fontWeight:'700',color:'var(--red)'}));
             linfo.appendChild(intW);
           }else{
-            linfo.appendChild(el('div','lcap mn',null,'Capital: '+COP(ln.monto)));
+            linfo.appendChild(el('div','lcap mn',null,capLbl+': '+COP(ln.monto)));
             linfo.appendChild(el('div','lint',null,'Interés/mes: '+COP(intSocio)+' ('+tasaPct+'%)'));
           }
           var periodo=fmtPeriodo(ln);
@@ -719,11 +740,12 @@ input[type=email]:focus,input[type=password]:focus{border-color:var(--acc)}
           var row=el('div',null,{padding:'10px 0',borderBottom:idx<closedLoans.length-1?'1px solid var(--bor)':'none'},null);
           var top=el('div',null,{display:'flex',justifyContent:'space-between',alignItems:'flex-start',gap:'8px'},null);
           var capWrap=el('div',null,{flex:'1',minWidth:'0'},null);
-          capWrap.appendChild(el('div',null,{fontSize:'11px',color:'var(--mut)'},'Capital'));
+          capWrap.appendChild(el('div',null,{fontSize:'11px',color:'var(--mut)'},esRegaloIntereses(cl)?'Capital de referencia':'Capital'));
           capWrap.appendChild(dualMoneyEl(cl,cl.monto,{fontSize:'13px',fontWeight:'700'}));
           top.appendChild(capWrap);
           var tag=el('div',null,{fontSize:'10px',fontWeight:'700',padding:'3px 9px',borderRadius:'20px',background:'var(--c-suc-bg)',color:'var(--grn)',border:'1px solid var(--c-suc-bor)',whiteSpace:'nowrap',flexShrink:'0'},'✅ Finalizado'); // el socio nunca ve cómo se cerró (finalizado o de otra forma)
           top.appendChild(tag);
+          if(esRegalo(cl))row.appendChild(regaloEl(cl,true));
           row.appendChild(top);
           var periodo=fmtPeriodo(cl);
           var per=el('div',null,{fontSize:'11px',color:'var(--mut)',marginTop:'6px'},periodo+(mesesAct?(' · '+mesesAct+' mes'+(mesesAct!==1?'es':'')+' activo'+(mesesAct!==1?'s':'')):''));

@@ -17,7 +17,7 @@ Los préstamos generan interés mensual cobrado al cliente (`int_socio + int_pro
 - **JS embebido** en `<script>` al final de cada HTML; estilo ES5 estricto (sin `const`/`let`, sin arrow functions, sin template literals)
 - **Persistencia**: **Firebase** (Auth + Firestore) como fuente principal; `localStorage` (`jitel_v1`) se mantiene como red de seguridad / fallback. Ver sección "Firebase" abajo.
 - **Despliegue**: GitHub Pages (rama `main`) del repo `jitelcapital/jitel-capital`. El link del portal de socio que copia la app es `https://jitelcapital.github.io/jitel-capital/socio.html`.
-- **Sin librerías externas**: SVG nativo, Canvas nativo, Google Identity Services vía CDN para OAuth2
+- **Sin librerías externas**: SVG nativo, Canvas nativo, Google Identity Services vía CDN para OAuth2. Única excepción: `qrcode-generator@1.4.4` (cdnjs, versión fija) cargado bajo demanda para el QR del certificado de regalo
 
 ---
 
@@ -28,7 +28,7 @@ Los préstamos generan interés mensual cobrado al cliente (`int_socio + int_pro
 | **Cobros** | Vista del mes agrupada por día de cobro (acordeones). Pago rápido/por grupo, toggle "Cobré", botón "🏦 Pagué socio" (abre el modal de giro), sumador temporal, mensaje multi-día. Sección "📦 Pendientes del mes anterior" (cuotas arrastradas) y aviso "Cobrado sin girar hace más de 3 días". Los préstamos que aún no se cobran (`!isCollectable`) se ven en su día como tarjeta atenuada "🆕 Nuevo" (ver `vCobros` en "Traspasos y cierre de préstamos"). |
 | **Resumen** | Dashboard ejecutivo: capital activo, ganancia mensual, mora, KPIs, "💸 Adelantos por recuperar", gráfico histórico SVG (últimos 6 meses), preferencias, backup Google Drive, "Nuevo mes" (cierre mensual). |
 | **Préstamos** | Lista completa (activos + cerrados) con búsqueda y filtros. Cada fila abre `showLoanDetail`: historial de pagos, registrar pago (con periodo), Actualizar/Extender (plazo, mes de inicio, socio, tasas) y cerrar préstamo. |
-| **Socios** | Botón "+ Nuevo socio" arriba (solo admin, `showNuevoSocio`; ver "Alta de socios" en Firebase). Por socio: capital, interés mensual, préstamos, finalizados, sección **Giros** por mes, historial mensual (`ST.snapshots`), botón "🏦 Registrar giro", imagen paginada para WhatsApp. Aviso "Cobrado sin girar" arriba. Los socios inactivos van al final en una sección plegada (ver "Socios inactivos"). |
+| **Socios** | Botón "+ Nuevo socio" arriba (solo admin, `showNuevoSocio`; ver "Alta de socios" en Firebase) y "🎁 Regalar préstamo" (`showRegalarPrestamo`; ver "Préstamos de regalo"). Por socio: capital, interés mensual, préstamos, finalizados, sección **Giros** por mes, historial mensual (`ST.snapshots`), botón "🏦 Registrar giro", imagen paginada para WhatsApp. Aviso "Cobrado sin girar" arriba. Los socios inactivos van al final en una sección plegada (ver "Socios inactivos"). |
 | **Clientes** | Por cliente/responsable: préstamos activos, cuota total mensual. Imagen paginada (10 filas/página) con estado de cuenta. |
 
 ---
@@ -125,6 +125,7 @@ var ST = {
 | `veces_extendido` / `mes_fin_original` | number / string | Extensiones de plazo |
 | `cierre_tipo` / `fecha_cierre` | string / string | Al cerrar: `'finalizado'` o `'traspaso'`, y fecha ISO |
 | `continuacion_de` | string | id del préstamo original cuando este es su continuación (traspaso) |
+| `regalo` | object\|ausente | Solo préstamos de regalo (ver "Préstamos de regalo"): `{tipo, ocasion, ocasion_otro?, ocasion_emoji?, de, beneficiario, dedicatoria, fecha, creado_en, capital_regresa_a?, capital_regresa_fecha?}` |
 | `nota` | string | Nota libre; acumula cambios de plazo, inicio, socio y tasas |
 | `created_at` | string | ISO timestamp de creación |
 
@@ -224,6 +225,28 @@ Cada pago a un socio se registra como un **giro**. Arranca en **octubre de 2026*
 
 ---
 
+## Préstamos de regalo
+
+Solo para préstamos **nuevos** (los existentes no se migran). Un regalo es un préstamo normal (`socio` = **titular**, cobros, giros y cierre de siempre) con el campo extra `regalo`.
+
+- **Asistente** (`showRegalarPrestamo`, Socios → "🎁 Regalar préstamo"; admin, o modo local sin Firebase):
+  1. **Titular**: socio existente (lista de `SOCIOS_MAP` + socios de préstamos, sin JULIAN; marca "✓ con portal") o nuevo con `showNuevoSocio({onCreado})` (el éxito muestra "Continuar → 🎁 Datos del préstamo").
+  2. **Préstamo**: `showNewLoan({regalo:true, socio, borrador, onNext})` — mismo formulario de +Nuevo con el socio fijo, sin continuación, botón "Siguiente →" que **no guarda**; `borrador` recupera lo escrito al volver con "← Atrás". No cuenta métricas `nuevo*`.
+  3. **Regalo**: `tipo` `'completo'` (default; intereses + capital) o `'intereses'` (solo intereses; el capital regresa a `de`), `ocasion` (`REGALO_OCASIONES`: boda 💍, baby_shower 🍼, bautizo 🕊️, cumpleanos 🎂, grado 🎓, otro → `ocasion_otro` + `ocasion_emoji`), `de` (default `JULIAN`, mayúsculas), `beneficiario` (quien lo disfruta, puede no ser el titular), `dedicatoria` (≤ 400, `REGALO_DEDIC_MAX`), `fecha`. Resumen en vivo con `regaloNumeros`. Exige `ISc > 0`.
+  - Al guardar: `ST.loans.unshift`, `saveST`, métrica **`regalo_creado`** y abre el certificado (con el mensaje de préstamo nuevo al cliente aparte).
+- **Cifras** (`regaloNumeros(l, tipo?)`): capital `montoCOP`, interés mensual `ISc`, cuotas `mesesCobrados(mes_comienzo, loanEndMk)`, total = cuotas × interés (+ capital si es completo), primer pago `primerPagoMk`.
+- **Certificado** (`showRegaloCertificado(lid)`; también desde `showLoanDetail` → "🎁 Ver certificado"): `buildRegaloCertEl` arma una tarjeta de **media carta** (528 × 816 px = 5.5 × 8.5 in, clases `.rg-*`), en pantalla escalada al ancho. "Un regalo para <beneficiario>", ocasión, dedicatoria, de parte de, capital ("Capital de referencia" si es de intereses), interés mensual, nº de cuotas, total, primer pago, QR al portal (`PORTAL_SOCIO_URL`) y pasos para entrar. Todo texto del usuario va con `textContent`.
+  - **QR**: `qrcode-generator@1.4.4` de cdnjs (`QR_LIB_URL`), cargado solo al abrir un certificado (`cargarQrLib`); `qrSvg` dibuja el SVG con `isDark`. Sin red queda el link en texto.
+  - **Imprimir / Guardar PDF** (`imprimirRegaloCert`): clona la tarjeta en `#rg-print-root`, pone `body.rg-printing` y llama `window.print()`; `@media print` oculta todo lo demás y usa `@page{size:5.5in 8.5in;margin:0}`. Se limpia en `afterprint`.
+  - **WhatsApp** (`waRegaloMsg`): mensaje de regalo al titular con ocasión, dedicatoria, cifras y link del portal.
+- **Cierre** (`showCloseLoanModal`): muestra un aviso según el tipo. `'completo'` = flujo normal. `'intereses'` = no se gira capital al titular: se guarda `regalo.capital_regresa_a = regalo.de` y `capital_regresa_fecha`, y el mensaje al titular es `waRegaloInteresesCierreMsg` (total de intereses recibidos). En "Registrar giro" → Devolución de capital, estos préstamos no se pueden asociar.
+- **Admin**: 🎁 junto al socio en Préstamos (`vLoans`) y en las filas de Socios (activos y finalizados; los de intereses dicen "el capital regresó a …"); filtro **"🎁 Regalos"** en Préstamos (se combina con Activos/Pagados/Todos); caja del regalo en `showLoanDetail`.
+- **`socio.html`**: en "Tus préstamos" y "Préstamos finalizados", `regaloEl` muestra "🎁 Regalo de <de> · <ocasión>", "Para <beneficiario>" y la dedicatoria; si es de intereses, "Capital de referencia" y "El capital regresa a <de> al finalizar" (o "regresó" si está cerrado).
+- **Nunca** el nombre del cliente ni `int_propio` en certificado, portal ni mensajes de regalo. `portal_clientes/dayam` no lleva `regalo`.
+- **Backup CSV**: columna `regalo` (JSON) en `exportBackupCSV` y `gdriveBuildCSV`; `importBackupCSV` la lee si existe.
+
+---
+
 ## Socios inactivos
 
 - **Definición** (`socioInactivo(name, st2, conAdelanto)` en `index.html`): sin préstamos activos (`st2.count === 0`), sin cuotas por girar (`cuotasPorGirar(name)` vacío, incluye las de préstamos ya cerrados) y sin adelantos por recuperar (`conAdelanto`, armado con `adelantosPorRecuperar()`). Si queda algo por girar o un adelanto pendiente, el socio sigue en la lista de activos.
@@ -317,7 +340,7 @@ Cuando `socio === 'JULIAN'` e `int_socio === 0`, el préstamo es **directo del p
 
 Cualquier cambio de código que lea o escriba Firestore debe respetar estas reglas. En particular: desde `socio.html` las consultas a `prestamos`, `giros`, `comprobantes_idx` y `socios` deben filtrar por el correo del socio (`where socio_email == …` / `where email == …`), porque una consulta que pueda devolver documentos ajenos se rechaza completa; nunca hacer `update`/`delete` en `giros`; y todo lo que se escriba en `portal_clientes` es público.
 
-**Funciones de consola** (expuestas en `window`): `migrarAFirebase()`, `jitelBootstrapAdmin('Julián')`, `jitelSocioAdd(code, email, NOMBRE)`, `showNuevoSocio()`, `jitelLogout()`.
+**Funciones de consola** (expuestas en `window`): `migrarAFirebase()`, `jitelBootstrapAdmin('Julián')`, `jitelSocioAdd(code, email, NOMBRE)`, `showNuevoSocio()`, `showRegalarPrestamo()`, `showRegaloCertificado(lid)`, `jitelLogout()`.
 - `jitelBootstrapAdmin` **ya no funciona con las reglas vigentes**: escribía el propio `usuarios/{uid}` desde un usuario que aún no era admin, y eso ya no está permitido. El admin ya existe; un perfil nuevo se crea desde Firebase Console o con una sesión admin.
 - `migrarAFirebase` escribe `config/global` sin `version`, así que la regla vigente la rechaza. Es una herramienta de la migración inicial, que ya se hizo.
 - `jitelSocioAdd` guarda el email con `trim()` y `toLowerCase()`, porque las reglas comparan contra el correo de la sesión en minúsculas.
@@ -334,7 +357,7 @@ Cualquier cambio de código que lea o escriba Firestore debe respetar estas regl
 ### Métricas de uso (`registrarUso(clave)`)
 - Suma 1 al campo `clave` de `uso/{YYYY-MM}` (mes de la fecha del dispositivo, `usoMkHoy`) con `set({clave: FieldValue.increment(1)}, {merge:true})`. Solo si `FB.ready` e `isAdmin()`; claves `[a-z0-9_]`.
 - Va **directo a Firestore, sin esperar**: no pasa por `saveST`, no toca `config/global` ni su `version`, y todo va en `try/catch` + `.catch` → nunca rompe ni bloquea la UI. Sin Firebase (`bootLegacyLocal`) no hace nada.
-- Claves y dónde se registran: `tab_<id>` (navbar), `nuevo` (abrir +Nuevo), `nuevo_guardado` / `nuevo_guardado_continuacion`, `nuevo_cancelado` (el modal de +Nuevo se cerró o reemplazó sin guardar, vía `_alCerrarModal`), `simulador` (`showCalculadora`), `nuevo_mes` (abrir `showReset`) y `nuevo_mes_confirmado` (`doReset`), `backup_csv` (`exportBackupCSV`), `backup_drive` (`gdriveManualBackup`; el automático no cuenta), `backup_importar`, `whatsapp` (`openWhatsApp`), `imagen` (`showImageViewer`), `giro` / `giro_anulado` (`registrarGiro`), `cerrar_prestamo` y `traspaso` (cierre con `cierre_tipo='traspaso'`), `extender` (guardar Actualizar/Extender), `corregir_periodo` (`corregirPeriodoPago` exitoso), `socio_nuevo` (alta exitosa en `showNuevoSocio`).
+- Claves y dónde se registran: `tab_<id>` (navbar), `nuevo` (abrir +Nuevo), `nuevo_guardado` / `nuevo_guardado_continuacion`, `nuevo_cancelado` (el modal de +Nuevo se cerró o reemplazó sin guardar, vía `_alCerrarModal`), `simulador` (`showCalculadora`), `nuevo_mes` (abrir `showReset`) y `nuevo_mes_confirmado` (`doReset`), `backup_csv` (`exportBackupCSV`), `backup_drive` (`gdriveManualBackup`; el automático no cuenta), `backup_importar`, `whatsapp` (`openWhatsApp`), `imagen` (`showImageViewer`), `giro` / `giro_anulado` (`registrarGiro`), `cerrar_prestamo` y `traspaso` (cierre con `cierre_tipo='traspaso'`), `extender` (guardar Actualizar/Extender), `corregir_periodo` (`corregirPeriodoPago` exitoso), `socio_nuevo` (alta exitosa en `showNuevoSocio`), `regalo_creado` (asistente "🎁 Regalar préstamo").
 - `_alCerrarModal`: callback de un solo uso que `closeModal` ejecuta (también cuando `showModal` reemplaza el modal abierto).
 - Vista: 🗄️ Backup (`showBackupModal`) → tabla "📈 Uso de la app" (`usoTablaEl`) con los conteos del mes actual y del anterior; etiquetas en `USO_LBL` (las claves sin etiqueta se muestran tal cual).
 - Para agregar una métrica nueva: llamar `registrarUso('clave')` y agregar su etiqueta en `USO_LBL`.

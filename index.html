@@ -158,6 +158,42 @@ select option{background:var(--card)}
 /* ── Login / Firebase overlays ── */
 #login,#fb-loading{font-family:-apple-system,'Segoe UI',system-ui,sans-serif}
 #login input{margin-bottom:2px}
+/* ── Certificado de préstamo de regalo (media carta 5.5×8.5 in = 528×816 px) ── */
+.rg-prev{width:100%;overflow:hidden;position:relative}
+.rg-cert{width:528px;height:816px;transform-origin:top left;background:#fbf6ea;color:#2a2418;padding:22px;box-sizing:border-box;font-family:Georgia,'Times New Roman',serif;box-shadow:0 4px 24px rgba(0,0,0,.35);-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.rg-cert .rg-in{height:100%;box-sizing:border-box;border:3px double #b8892b;border-radius:14px;padding:22px 30px 16px;display:flex;flex-direction:column;align-items:center;text-align:center;background:radial-gradient(ellipse at top,#fffdf6 0%,#fbf6ea 70%)}
+.rg-cert .rg-brand{font-family:-apple-system,'Segoe UI',sans-serif;font-size:10px;letter-spacing:4px;color:#9a7322;font-weight:700}
+.rg-cert .rg-emoji{font-size:56px;line-height:1;margin:18px 0 10px}
+.rg-cert .rg-pre{font-style:italic;font-size:18px;color:#6b5a3a}
+.rg-cert .rg-name{font-size:40px;line-height:1.15;color:#2a2418;margin:4px 0 10px;font-weight:700;word-break:break-word}
+.rg-cert .rg-oc{font-family:-apple-system,'Segoe UI',sans-serif;font-size:11px;letter-spacing:2px;text-transform:uppercase;color:#fff;background:#b8892b;border-radius:20px;padding:4px 14px;font-weight:700}
+.rg-cert .rg-ded{font-style:italic;font-size:15px;line-height:1.5;color:#4a3f2c;margin:20px 6px 0;white-space:pre-wrap;word-break:break-word;max-height:170px;overflow:hidden}
+.rg-cert .rg-from{margin-top:18px;font-size:13px;color:#6b5a3a}
+.rg-cert .rg-from-n{font-size:21px;font-style:italic;color:#2a2418;font-weight:700}
+.rg-cert .rg-orn{color:#b8892b;font-size:11px;letter-spacing:3px;margin:16px 0 14px}
+.rg-cert .rg-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;width:100%}
+.rg-cert .rg-cel{border:1px solid #e3d3ac;border-radius:10px;padding:10px 6px;background:#fffdf7}
+.rg-cert .rg-cl{font-family:-apple-system,'Segoe UI',sans-serif;font-size:9px;letter-spacing:1px;text-transform:uppercase;color:#8a7a5a}
+.rg-cert .rg-cv{font-size:20px;font-weight:700;color:#2a2418;margin-top:2px}
+.rg-cert .rg-tot{background:#f3e6c4;border-color:#b8892b}
+.rg-cert .rg-tot .rg-cv{color:#7a5a12}
+.rg-cert .rg-det{font-family:-apple-system,'Segoe UI',sans-serif;font-size:11px;color:#6b5a3a;margin-top:12px}
+.rg-cert .rg-note{font-family:-apple-system,'Segoe UI',sans-serif;font-size:10.5px;color:#7a5a12;font-weight:700;margin-top:3px}
+.rg-cert .rg-bot{display:flex;gap:12px;align-items:center;width:100%;margin-top:auto;padding-top:10px;border-top:1px solid #e3d3ac;text-align:left}
+.rg-cert .rg-qr{width:104px;height:104px;flex-shrink:0;background:#fff;border:1px solid #e3d3ac;border-radius:6px;display:flex;align-items:center;justify-content:center;overflow:hidden}
+.rg-cert .rg-qr-fb{font-family:-apple-system,'Segoe UI',sans-serif;font-size:8px;color:#6b5a3a;padding:4px;word-break:break-all;text-align:center}
+.rg-cert .rg-steps{font-family:-apple-system,'Segoe UI',sans-serif;font-size:10px;line-height:1.4;color:#4a3f2c}
+.rg-cert .rg-st-t{font-weight:700;font-size:11px;color:#9a7322;margin-bottom:3px}
+.rg-cert .rg-steps ol{margin:0;padding-left:15px}
+.rg-cert .rg-foot{font-family:-apple-system,'Segoe UI',sans-serif;font-size:9px;color:#8a7a5a;margin-top:8px}
+#rg-print-root{display:none}
+@media print{
+  @page{size:5.5in 8.5in;margin:0}
+  html,body.rg-printing{background:#fff!important;margin:0!important;padding:0!important;min-height:0!important}
+  body.rg-printing>*:not(#rg-print-root){display:none!important}
+  body.rg-printing #rg-print-root{display:block!important;width:528px;height:816px;overflow:hidden}
+  body.rg-printing #rg-print-root .rg-cert{box-shadow:none;transform:none!important;height:814px}
+}
 </style>
 <!-- ── Firebase SDK v12.16.0 (capa compat: misma API namespaced que v8, sin cambios de código) ── -->
 <script src="https://www.gstatic.com/firebasejs/12.16.0/firebase-app-compat.js"></script>
@@ -1027,11 +1063,20 @@ function showCloseLoanModal(lid){
     }
     m.appendChild(opt('finalizado','Finalizado','El crédito terminó de verdad.'));
     m.appendChild(opt('traspaso','Liquidado por traspaso','El socio sale, pero el crédito sigue con otro socio.'));
+    if(esRegalo(loan)){
+      var rgn=D(null,{background:'var(--c2)',border:'1px solid var(--acc)',borderRadius:'10px',padding:'10px 12px',marginBottom:'10px',fontSize:'12px',lineHeight:'1.5'},null);
+      rgn.textContent=esRegaloIntereses(loan)
+        ?'🎁 Regalo de solo intereses: el capital NO se gira a '+loan.socio+'; queda registrado que regresó a '+nombreBonito(loan.regalo.de)+'. El mensaje al titular dice el total de intereses recibidos.'
+        :'🎁 Regalo completo: cierre normal, el capital se devuelve al titular ('+loan.socio+').';
+      m.appendChild(rgn);
+    }
     var brow=D(null,{display:'flex',gap:'8px',marginTop:'6px'},null);
     brow.appendChild(BTN('bh','Cancelar',closeModal,{flex:'1'}));
     brow.appendChild(BTN('bg','Sí, cerrar',function(){
       var fechaCierre=isoToday();
-      var nl=[],j;for(j=0;j<ST.loans.length;j++){var x=ST.loans[j];if(x.id===lid){var c={};for(var k in x)c[k]=x[k];c.status='paid';c.cierre_tipo=tipo;c.fecha_cierre=fechaCierre;nl.push(c);}else nl.push(x);}
+      var nl=[],j;for(j=0;j<ST.loans.length;j++){var x=ST.loans[j];if(x.id===lid){var c={};for(var k in x)c[k]=x[k];c.status='paid';c.cierre_tipo=tipo;c.fecha_cierre=fechaCierre;
+        if(esRegaloIntereses(x)){var rg={};for(var rk in x.regalo)rg[rk]=x.regalo[rk];rg.capital_regresa_a=x.regalo.de;rg.capital_regresa_fecha=fechaCierre;c.regalo=rg;} // el capital vuelve al dueño original
+        nl.push(c);}else nl.push(x);}
       ST.loans=nl;saveST();closeModal();renderApp();
       registrarUso('cerrar_prestamo');if(tipo==='traspaso')registrarUso('traspaso');
       showToast('✅ Préstamo cerrado');
@@ -1069,7 +1114,7 @@ function showCloseMessagesModal(loan){
       if(!isJulianLoan(loan))m.appendChild(msgBox('Mensaje al socio',waTraspasoSocioMsg(loan,fechaCierre),'socio'));
     }else{
       m.appendChild(msgBox('Mensaje al cliente',waFinalizadoClienteMsg(loan,fechaCierre),'cliente'));
-      if(!isJulianLoan(loan))m.appendChild(msgBox('Mensaje al socio',waFinalizadoSocioMsg(loan,fechaCierre),'socio'));
+      if(!isJulianLoan(loan))m.appendChild(msgBox(esRegaloIntereses(loan)?'Mensaje al titular (🎁 regalo de intereses)':'Mensaje al socio',esRegaloIntereses(loan)?waRegaloInteresesCierreMsg(loan,fechaCierre):waFinalizadoSocioMsg(loan,fechaCierre),'socio'));
     }
     m.appendChild(BTN('ba','Listo ✓',closeModal,{width:'100%'}));
     return m;
@@ -1168,6 +1213,14 @@ function showLoanDetail(lid){
     var badge=S(loan.status==='active'?'ta':'tp',null,null);badge.textContent=loan.status==='active'?'Activo':'Pagado';hs.appendChild(badge);
     if(isUSD(loan)){var ub=S('tx',{marginLeft:'6px'},null);ub.textContent='USD';hs.appendChild(ub);var urt=S(null,{fontSize:'11px',color:'var(--mut)',marginLeft:'6px'},null);urt.textContent='tasa '+COP(loan.tasa_cambio)+'/USD';hs.appendChild(urt);}
     hdr.appendChild(D(null,null,[h2,hs]));hdr.appendChild(BTN('bh','✕',closeModal,null));m.appendChild(hdr);
+    // Préstamo de regalo: ocasión, de/para y acceso al certificado
+    if(esRegalo(loan)){
+      var rgb=D(null,{background:'var(--c2)',border:'1px solid var(--acc)',borderRadius:'8px',padding:'8px 10px',marginBottom:'10px',fontSize:'12px',lineHeight:'1.5'},null);
+      var rgt=D(null,{fontWeight:'700',color:'var(--acc)'},null);rgt.textContent='🎁 Regalo de '+nombreBonito(loan.regalo.de)+' · '+regaloOcasionTxt(loan.regalo);rgb.appendChild(rgt);
+      var rgs=D(null,{color:'var(--mut)'},null);rgs.textContent='Para '+(loan.regalo.beneficiario||'—')+' · '+(loan.regalo.tipo==='intereses'?'solo intereses (el capital regresa a '+nombreBonito(loan.regalo.de)+')':'regalo completo')+(loan.regalo.capital_regresa_a?' · capital regresó a '+nombreBonito(loan.regalo.capital_regresa_a)+' el '+loan.regalo.capital_regresa_fecha:'');rgb.appendChild(rgs);
+      rgb.appendChild(BTN('bh','🎁 Ver certificado',function(){showRegaloCertificado(loan.id);},{width:'100%',marginTop:'6px',fontSize:'12px',minHeight:'34px'}));
+      m.appendChild(rgb);
+    }
     // Julian note
     if(isJulianLoan(loan)){
       var jn=D(null,{background:'var(--c-jul-bg)',border:'1px solid var(--c-jul-bor)',borderRadius:'8px',padding:'8px 10px',marginBottom:'10px',fontSize:'12px',color:'var(--c-jul-txt)'},null);
@@ -1415,10 +1468,22 @@ function showNewLoan(prefill){
   // Vencimiento por defecto: el plazo se mide desde mes_comienzo (por defecto el mes actual)
   var vIdx=TODAY.getFullYear()*12+TODAY.getMonth()+defs.plazo;
   fmf=MESES[vIdx%12];fay=Math.floor(vIdx/12);
+  // Modo regalo (paso 2 de showRegalarPrestamo): el socio es el titular elegido en el paso 1 y no
+  // se edita; sin continuación; "Siguiente →" entrega el préstamo armado a pfill.onNext sin guardarlo.
+  // pfill.borrador (volver desde el paso 3) recupera lo que ya se había escrito.
+  var modoRegalo=!!pfill.regalo;
+  if(modoRegalo){
+    fs=pfill.socio||'';
+    var bd=pfill.borrador;
+    if(bd){fr=bd.responsable;fm=bd.monto;fis=bd.int_socio;fip=bd.int_propio;fd=bd.dia;fmf=bd.mes_fin;fay=bd.año;fmc=bd.mes_comienzo||CURR_MK;fn=bd.nota||'';
+      if(bd.moneda==='USD'){fmon='USD';ftc=bd.tasa_cambio||0;fmCOP=Math.round(fm*ftc);}}
+  }
   var m=D('modal',null,null);
   var hdr=D(null,{display:'flex',justifyContent:'space-between',marginBottom:'14px'},null);
-  var h2=document.createElement('h2');h2.style.color='var(--acc)';h2.textContent='Nuevo Préstamo';
+  var h2=document.createElement('h2');h2.style.color='var(--acc)';h2.textContent=modoRegalo?'🎁 Paso 2 de 3 · Datos del préstamo':'Nuevo Préstamo';
+  if(modoRegalo)h2.style.fontSize='17px';
   hdr.appendChild(h2);hdr.appendChild(BTN('bh','✕',closeModal,null));m.appendChild(hdr);
+  if(modoRegalo){var rgSub=D(null,{fontSize:'12px',color:'var(--mut)',marginTop:'-8px',marginBottom:'12px'},null);rgSub.textContent='Titular: '+fs+' · el préstamo se registra a su nombre como socio.';m.appendChild(rgSub);}
   var prevDiv=D(null,{background:'var(--c2)',borderRadius:'10px',padding:'12px',marginBottom:'12px',display:'none'},null);
   function updPrev(){
     if(fm>0){prevDiv.style.display='block';prevDiv.innerHTML='';
@@ -1446,18 +1511,19 @@ function showNewLoan(prefill){
   function applyJulianRule(val){
     if(val.trim().toUpperCase()==='JULIAN'){isIn.value='0';fis=0;updPrev();}
   }
-  var sIn=INP({type:'text',value:'',placeholder:'VICTOR'});sIn.setAttribute('list',dlS.id);
+  var sIn=INP({type:'text',value:fs,placeholder:'VICTOR'});sIn.setAttribute('list',dlS.id);
+  if(modoRegalo){sIn.readOnly=true;sIn.style.opacity='.7';}
   sIn.addEventListener('input',function(e){fs=e.target.value;applyJulianRule(e.target.value);updPrev();});
   sIn.addEventListener('change',function(e){fs=e.target.value;applyJulianRule(e.target.value);});
   sIn.addEventListener('blur',function(e){applyJulianRule(e.target.value);});
   m.appendChild(R2(FLD('Cliente',rIn),FLD('Socio (fuente)',sIn)));
   // Monto: en COP 'fm' es el monto directo. En USD, 'mIn' captura el monto en COP (fmCOP) y
   // el monto en USD (fm, lo que se GUARDA en el préstamo) se CALCULA = COP ÷ tasa, editable.
-  var mIn=INP({type:'number',value:fm||'',placeholder:'0'});
+  var mIn=INP({type:'number',value:(fmon==='USD'?fmCOP:fm)||'',placeholder:'0'});
   var montoFld=FLD('Monto',mIn);
-  var monSel=MSEL([['COP','COP (pesos)'],['USD','USD (dólares)']],'COP');
+  var monSel=MSEL([['COP','COP (pesos)'],['USD','USD (dólares)']],fmon);
   var monFld=FLD('Moneda',monSel);
-  var tcIn=INP({type:'number',value:'',placeholder:'Ej: 3200',step:'1',min:'0'});
+  var tcIn=INP({type:'number',value:ftc?String(ftc):'',placeholder:'Ej: 3200',step:'1',min:'0'});
   var tcFld=FLD('Tasa de cambio (COP por 1 USD)',tcIn);tcFld.style.display='none';
   // Campo USD calculado (solo USD): prellenado con COP ÷ tasa, editable por si hay que ajustar redondeo.
   var usdIn=INP({type:'number',value:'',placeholder:'—',step:'0.01',min:'0'});
@@ -1488,7 +1554,7 @@ function showNewLoan(prefill){
   defHint.textContent='💡 Pre-cargado: tasa más usada (socio '+(defs.int_socio*100).toFixed(1)+'% / propio '+(defs.int_propio*100).toFixed(1)+'%)';
   m.appendChild(defHint);
   m.appendChild(prevDiv);
-  var dIn=INP({type:'number',value:'1',min:'1',max:'31'});dIn.addEventListener('input',function(e){fd=parseInt(e.target.value)||1;updPrimerCobro();updVencePasado();});
+  var dIn=INP({type:'number',value:String(fd),min:'1',max:'31'});dIn.addEventListener('input',function(e){fd=parseInt(e.target.value)||1;updPrimerCobro();updVencePasado();});
   var mOpts=[];for(i=0;i<MESES.length;i++)mOpts.push([MESES[i],MESES[i].slice(0,3)]);
   var mSel=MSEL(mOpts,fmf);mSel.addEventListener('change',function(e){fmf=e.target.value;updVencePasado();});
   var yIn=INP({type:'number',value:String(fay)});yIn.addEventListener('input',function(e){fay=parseInt(e.target.value)||TODAY.getFullYear();updVencePasado();});
@@ -1501,7 +1567,7 @@ function showNewLoan(prefill){
     vpDiv.style.display=new Date(fay,MESES.indexOf(fmf),fd)<hoy?'block':'none';
   }
   m.appendChild(vpDiv);
-  var mcIn=INP({type:'month',value:CURR_MK});
+  var mcIn=INP({type:'month',value:fmc});
   mcIn.addEventListener('change',function(e){fmc=e.target.value;updPrimerCobro();});
   mcIn.addEventListener('input',function(e){fmc=e.target.value;updPrimerCobro();});
   m.appendChild(FLD('Mes de inicio',mcIn));
@@ -1622,10 +1688,10 @@ function showNewLoan(prefill){
     contSelWrap.style.display=esContinuacion?'block':'none';
     if(esContinuacion)renderContList();else{continuacionDe='';contManual=false;}
   });
-  m.appendChild(contCheckRow);m.appendChild(contSelWrap);
-  var nIn=INP({type:'text',placeholder:'Observación...'});nIn.addEventListener('input',function(e){fn=e.target.value;});
+  if(!modoRegalo){m.appendChild(contCheckRow);m.appendChild(contSelWrap);}
+  var nIn=INP({type:'text',value:fn,placeholder:'Observación...'});nIn.addEventListener('input',function(e){fn=e.target.value;});
   m.appendChild(FLD('Nota',nIn));
-  m.appendChild(BTN('ba','💾 Guardar Préstamo',function(){
+  m.appendChild(BTN('ba',modoRegalo?'Siguiente → Paso 3: el regalo':'💾 Guardar Préstamo',function(){
     if(fmon==='USD'){
       if(!(fmCOP>0)){alert('Ingresa el monto prestado en COP');return;}
       if(!(ftc>0)){alert('Ingresa una tasa de cambio válida (COP por USD) para un préstamo en USD');return;}
@@ -1644,12 +1710,15 @@ function showNewLoan(prefill){
       l.pagos=[_apM];
       l.recibido=true;
     }
+    if(modoRegalo){pfill.onNext(l);return;}
     guardadoNuevo=true;
     ST.loans.unshift(l);saveST();closeModal();renderApp();
     registrarUso(l.continuacion_de?'nuevo_guardado_continuacion':'nuevo_guardado');
     showNewLoanMessagesModal(l);
   },{width:'100%'}));
   showModal(m);
+  if(fmon==='USD'){tcFld.style.display='block';usdFld.style.display='block';montoFld.querySelector('label').textContent='Monto prestado (en COP)';usdIn.value=fm?String(Math.round(fm*100)/100):'';}
+  if(modoRegalo){if(fm>0)updPrev();return;} // el regalo cuenta solo regalo_creado
   registrarUso('nuevo');
   var guardadoNuevo=false;
   _alCerrarModal=function(){if(!guardadoNuevo)registrarUso('nuevo_cancelado');};
@@ -2593,6 +2662,13 @@ function showGiroModal(socio,pre){
       if(capLoans.length===0){var none2=D(null,{fontSize:'12px',color:'var(--mut)',padding:'8px 0'},null);none2.textContent='Este socio no tiene préstamos activos.';box.appendChild(none2);}
       for(var k=0;k<capLoans.length;k++){
         (function(l){
+          // Regalo de solo intereses: su capital regresa al dueño original, nunca se devuelve al titular.
+          if(st.tipo==='devolucion_capital'&&esRegaloIntereses(l)){
+            delete st.selCap[l.id];
+            var rgx=D(null,{fontSize:'11px',color:'var(--mut)',padding:'8px 0',borderBottom:'1px solid var(--bor)'},null);
+            rgx.textContent='🎁 Día '+l.dia+' — regalo de intereses: el capital regresa a '+nombreBonito(l.regalo.de)+', no se devuelve al titular.';
+            box.appendChild(rgx);return;
+          }
           box.appendChild(selRow(!!st.selCap[l.id],'Día '+l.dia+' — '+capVence(l),l.responsable,Math.round(montoCOP(l)),
             function(on){if(on)st.selCap[l.id]=true;else delete st.selCap[l.id];syncMonto();}));
         })(capLoans[k]);
@@ -4091,14 +4167,14 @@ function vLoans(){
   var ss={},sc={};var socios=[],clients=[];var i;
   for(i=0;i<ST.loans.length;i++){var l=ST.loans[i];if(l.socio&&!ss[l.socio]){socios.push(l.socio);ss[l.socio]=1;}if(l.responsable&&!sc[l.responsable]){clients.push(l.responsable);sc[l.responsable]=1;}}
   socios.sort();clients.sort();
-  var srch='',fst='active',fsoc='',fcli='';
+  var srch='',fst='active',fsoc='',fcli='',freg=false; // freg: solo préstamos de regalo
   var w=D(null,null,null);var listEl=D(null,null,null);
   function renderList(){
     listEl.innerHTML='';
     var filtered=[],j;
     for(j=0;j<ST.loans.length;j++){
       var l=ST.loans[j];
-      if(fst&&l.status!==fst)continue;if(fsoc&&l.socio!==fsoc)continue;if(fcli&&l.responsable!==fcli)continue;
+      if(fst&&l.status!==fst)continue;if(fsoc&&l.socio!==fsoc)continue;if(fcli&&l.responsable!==fcli)continue;if(freg&&!esRegalo(l))continue;
       if(srch){var q=srch.toLowerCase();if((l.socio+' '+l.responsable+' '+l.mes_fin).toLowerCase().indexOf(q)<0)continue;}
       filtered.push(l);
     }
@@ -4117,7 +4193,8 @@ function vLoans(){
         // Socio row — big, bold, accent color
         var tSocRow=D(null,{display:'flex',alignItems:'baseline',gap:'6px',marginBottom:'2px'},null);
         var tSocLbl=S(null,{fontSize:'10px',color:'var(--mut)',textTransform:'uppercase',letterSpacing:'.5px'},null);tSocLbl.textContent='Socio';
-        var tSocVal=S(null,{fontWeight:'700',fontSize:'16px',color:'var(--acc)'},null);tSocVal.textContent=l.socio||'—';
+        var tSocVal=S(null,{fontWeight:'700',fontSize:'16px',color:'var(--acc)'},null);tSocVal.textContent=(esRegalo(l)?'🎁 ':'')+(l.socio||'—');
+        if(esRegalo(l))tSocVal.title='Regalo de '+nombreBonito(l.regalo.de)+' · '+regaloOcasionTxt(l.regalo);
         tSocRow.appendChild(tSocLbl);tSocRow.appendChild(tSocVal);
         // Cliente row — secondary
         var tCliRow=D(null,{display:'flex',alignItems:'baseline',gap:'6px'},null);
@@ -4197,6 +4274,10 @@ function vLoans(){
       upd();b.addEventListener('click',function(){fst=sv;var sks=Object.keys(stBtns);for(var ki=0;ki<sks.length;ki++)stBtns[sks[ki]]();renderList();});stBtns[sv]=upd;stDiv.appendChild(b);
     })(stOpts[si2][0],stOpts[si2][1]);
   }
+  // Filtro "🎁 Regalos" (se combina con Activos/Pagados/Todos)
+  var rgBtn=document.createElement('button');rgBtn.textContent='🎁 Regalos';rgBtn.className='btn';
+  function updRg(){rgBtn.style.cssText='background:'+(freg?'var(--acc)':'var(--card)')+';color:'+(freg?'#000':'var(--mut)')+';border:1px solid var(--bor);padding:5px 12px;font-size:12px;border-radius:8px';}
+  updRg();rgBtn.addEventListener('click',function(){freg=!freg;updRg();renderList();});stDiv.appendChild(rgBtn);
   w.appendChild(stDiv);
   var soOpts=[['','Todos los socios']];for(i=0;i<socios.length;i++)soOpts.push([socios[i],socios[i]]);
   var soSel=MSEL(soOpts,'');soSel.style.flex='1';soSel.style.fontSize='12px';soSel.addEventListener('change',function(e){fsoc=e.target.value;renderList();});
@@ -4248,7 +4329,8 @@ function vSocios(){
   }
   inactivos.sort(function(a,b){return a[0].localeCompare(b[0]);});
   var w=D(null,null,null);var h2=document.createElement('h2');h2.style.cssText='color:var(--acc);font-size:20px;margin-bottom:8px';h2.textContent='Socios Inversores';w.appendChild(h2);
-  if(typeof isAdmin==='function'&&isAdmin())w.appendChild(BTN('ba','+ Nuevo socio',showNuevoSocio,{width:'100%',marginBottom:'10px',fontSize:'13px'}));
+  if(typeof isAdmin==='function'&&isAdmin())w.appendChild(BTN('ba','+ Nuevo socio',showNuevoSocio,{width:'100%',marginBottom:'8px',fontSize:'13px'}));
+  if(!FB.ready||(typeof isAdmin==='function'&&isAdmin()))w.appendChild(BTN('bb','🎁 Regalar préstamo',showRegalarPrestamo,{width:'100%',marginBottom:'10px',fontSize:'13px'}));
   var sgBanner=alertaSinGirarBanner();if(sgBanner)w.appendChild(sgBanner); // cobrado sin girar > 3 días
   var renderSocioCard=function(name,st2,dest,inactivo){
       var exp=false,pv=false;
@@ -4299,7 +4381,8 @@ function vSocios(){
               var lr=D(null,{display:'flex',alignItems:'center',padding:'7px 0',borderBottom:'1px solid var(--bor)',gap:'8px'},null);
               lr.appendChild(sumCheckbox(ln.id));
               var ll=D(null,{flex:'1',minWidth:'0'},null);
-              var lp1=S(null,{fontWeight:'600',color:'var(--mut)'},null);lp1.textContent='Préstamo '+(idx+1);
+              var lp1=S(null,{fontWeight:'600',color:'var(--mut)'},null);lp1.textContent=(esRegalo(ln)?'🎁 ':'')+'Préstamo '+(idx+1);
+              if(esRegalo(ln))lp1.title='Regalo · '+regaloOcasionTxt(ln.regalo);
               var lp2=S(null,{fontSize:'11px',color:'var(--mut)',marginLeft:'8px'},null);lp2.textContent=fmtDiaMesAño(ln);
               ll.appendChild(lp1);ll.appendChild(lp2);
               var lr2=D(null,{textAlign:'right',flexShrink:'0'},null);
@@ -4328,7 +4411,7 @@ function vSocios(){
                 var mesesAct=loanMesesActivo(cl),totInt=loanTotalInteresSocio(cl);
                 var cfRow=D(null,{padding:'8px 0',borderBottom:idx<closedList.length-1?'1px solid var(--bor)':'none'},null);
                 var cfTop=D(null,{display:'flex',justifyContent:'space-between',alignItems:'center',gap:'8px'},null);
-                var cfCap=D('mn',{fontWeight:'700',fontSize:'13px'},null);cfCap.textContent=COP(montoCOP(cl));
+                var cfCap=D('mn',{fontWeight:'700',fontSize:'13px'},null);cfCap.textContent=(esRegalo(cl)?'🎁 ':'')+COP(montoCOP(cl));
                 var cfTag=S(null,{fontSize:'10px',fontWeight:'700',padding:'2px 8px',borderRadius:'20px',background:'var(--c-suc-bg)',color:'var(--grn)',border:'1px solid var(--c-suc-bor)',whiteSpace:'nowrap',flexShrink:'0'},null);
                 cfTag.textContent=cl.cierre_tipo==='traspaso'?'✅ Liquidado en su totalidad':'✅ Finalizado';
                 cfTop.appendChild(cfCap);cfTop.appendChild(cfTag);
@@ -4337,6 +4420,7 @@ function vSocios(){
                 var cfInt=D(null,{fontSize:'12px',color:'var(--grn)',marginTop:'2px',fontWeight:'700'},null);
                 cfInt.textContent='Intereses recibidos: '+COP(totInt);
                 cfRow.appendChild(cfTop);cfRow.appendChild(cfSub);cfRow.appendChild(cfInt);
+                if(esRegaloIntereses(cl)){var cfRg=D(null,{fontSize:'11px',color:'var(--acc)',marginTop:'2px'},null);cfRg.textContent='🎁 Regalo de intereses · el capital regresó a '+nombreBonito(cl.regalo.capital_regresa_a||cl.regalo.de);cfRow.appendChild(cfRg);}
                 var cfPagos=allPagosForLoan(cl);
                 var cfToggle=BTN('bh',(pagosOpen[cl.id]?'Ocultar':'👁 Ver pagos ('+cfPagos.length+')'),function(){pagosOpen[cl.id]=!pagosOpen[cl.id];rebuild();},{width:'100%',fontSize:'11px',padding:'5px 10px',marginTop:'6px'});
                 cfRow.appendChild(cfToggle);
@@ -4490,12 +4574,12 @@ function exportBackupCSV(){
   registrarUso('backup_csv');
   // Flatten all loans + their payments into rows
   // Columns: 13 loan + 2 concil + 5 pago = 20 total
-  var lines=['id,año,dia,mes_fin,monto,socio,int_socio,int_propio,responsable,mes_comienzo,status,nota,created_at,recibido,pagado_socio,moneda,tasa_cambio,pago_id,pago_tipo,pago_monto,pago_fecha,pago_nota'];
+  var lines=['id,año,dia,mes_fin,monto,socio,int_socio,int_propio,responsable,mes_comienzo,status,nota,created_at,recibido,pagado_socio,moneda,tasa_cambio,regalo,pago_id,pago_tipo,pago_monto,pago_fecha,pago_nota'];
   var i,j;
   for(i=0;i<ST.loans.length;i++){
     var l=ST.loans[i];
     function esc(v){var s=String(v===undefined||v===null?'':v);return s.indexOf(',')>=0||s.indexOf('"')>=0||s.indexOf('\n')>=0?'"'+s.replace(/"/g,'""')+'"':s;}
-    var base=[l.id,l.año,l.dia,l.mes_fin,l.monto,l.socio,l.int_socio,l.int_propio,l.responsable,l.mes_comienzo,l.status,l.nota||'',l.created_at||'',l.recibido?'1':'0',l.pagado_socio?'1':'0',l.moneda||'COP',(l.moneda==='USD'?l.tasa_cambio:'')].map(esc).join(',');
+    var base=[l.id,l.año,l.dia,l.mes_fin,l.monto,l.socio,l.int_socio,l.int_propio,l.responsable,l.mes_comienzo,l.status,l.nota||'',l.created_at||'',l.recibido?'1':'0',l.pagado_socio?'1':'0',l.moneda||'COP',(l.moneda==='USD'?l.tasa_cambio:''),(l.regalo?JSON.stringify(l.regalo):'')].map(esc).join(',');
     var pagos=l.pagos||[];
     if(pagos.length===0){lines.push(base+',,,,,');}
     else{for(j=0;j<pagos.length;j++){var p=pagos[j];lines.push(base+','+ [p.id,p.tipo,p.monto,p.fecha,p.nota||''].map(esc).join(','));}}
@@ -4598,6 +4682,9 @@ function importBackupCSV(file,onDone){
             tasa_cambio:(g(row,'moneda').trim()==='USD')?(gNum(row,'tasa_cambio')||0):null,
             pagos:[]
           };
+          // Préstamo de regalo (columna JSON; ausente en CSVs viejos)
+          var rgCsv=g(row,'regalo').trim();
+          if(rgCsv){try{var rgObj=JSON.parse(rgCsv);if(rgObj&&typeof rgObj==='object')loansMap[lid].regalo=rgObj;}catch(er){}}
         }
         // Add pago if present
         var pagoId=g(row,'pago_id').trim();
@@ -4661,6 +4748,7 @@ function showBackupModal(){
 // ── Tabla de métricas de uso (uso/{YYYY-MM}) del mes actual y el anterior ──
 var USO_LBL={tab_cobros:'Pestaña Cobros',tab_dashboard:'Pestaña Resumen',tab_loans:'Pestaña Préstamos',tab_socios:'Pestaña Socios',tab_clientes:'Pestaña Clientes',
   nuevo:'+ Nuevo (abrir)',nuevo_guardado:'+ Nuevo guardado',nuevo_guardado_continuacion:'+ Nuevo guardado (continuación)',nuevo_cancelado:'+ Nuevo cancelado sin guardar',
+  regalo_creado:'🎁 Regalo creado',
   simulador:'🧮 Simulador',nuevo_mes:'Nuevo mes (abrir)',nuevo_mes_confirmado:'Nuevo mes confirmado',
   backup_csv:'Backup CSV exportado',backup_drive:'Backup a Drive (manual)',backup_importar:'Backup importado',
   whatsapp:'WhatsApp',imagen:'Imagen para compartir',giro:'Giro registrado',giro_anulado:'Giro anulado',
@@ -5666,12 +5754,12 @@ function gdriveGetFolder(){
 
 // ── Build the CSV string (reuses logic from exportBackupCSV without triggering download) ──
 function gdriveBuildCSV(){
-  var lines=['id,año,dia,mes_fin,monto,socio,int_socio,int_propio,responsable,mes_comienzo,status,nota,created_at,recibido,pagado_socio,moneda,tasa_cambio,pago_id,pago_tipo,pago_monto,pago_fecha,pago_nota'];
+  var lines=['id,año,dia,mes_fin,monto,socio,int_socio,int_propio,responsable,mes_comienzo,status,nota,created_at,recibido,pagado_socio,moneda,tasa_cambio,regalo,pago_id,pago_tipo,pago_monto,pago_fecha,pago_nota'];
   var i,j;
   for(i=0;i<ST.loans.length;i++){
     var l=ST.loans[i];
     function esc(v){var s=String(v===undefined||v===null?'':v);return s.indexOf(',')>=0||s.indexOf('"')>=0||s.indexOf('\n')>=0?'"'+s.replace(/"/g,'""')+'"':s;}
-    var base=[l.id,l.año,l.dia,l.mes_fin,l.monto,l.socio,l.int_socio,l.int_propio,l.responsable,l.mes_comienzo,l.status,l.nota||'',l.created_at||'',l.recibido?'1':'0',l.pagado_socio?'1':'0',l.moneda||'COP',(l.moneda==='USD'?l.tasa_cambio:'')].map(esc).join(',');
+    var base=[l.id,l.año,l.dia,l.mes_fin,l.monto,l.socio,l.int_socio,l.int_propio,l.responsable,l.mes_comienzo,l.status,l.nota||'',l.created_at||'',l.recibido?'1':'0',l.pagado_socio?'1':'0',l.moneda||'COP',(l.moneda==='USD'?l.tasa_cambio:''),(l.regalo?JSON.stringify(l.regalo):'')].map(esc).join(',');
     var pagos=l.pagos||[];
     if(pagos.length===0){lines.push(base+',,,,,');}
     else{for(j=0;j<pagos.length;j++){var p=pagos[j];lines.push(base+','+ [p.id,p.tipo,p.monto,p.fecha,p.nota||''].map(esc).join(','));}}
@@ -6204,13 +6292,15 @@ function waBienvenidaSocio(nombre){
     '3) Entra a tu portal con tu correo y esa contraseña:\n'+PORTAL_SOCIO_URL+'\n\n'+
     'Si el enlace se vence o tienes cualquier duda, me escribes.';
 }
-function showNuevoSocio(){
+// opts.onCreado(nombre): lo usa "🎁 Regalar préstamo" para seguir al paso 2 con el socio recién creado.
+function showNuevoSocio(opts){
+  opts=(opts&&typeof opts==='object'&&!opts.type)?opts:{}; // ignora el evento de click de BTN
   if(!FB.ready||!FB.db||!isAdmin()){showToast('Solo admin puede crear socios');return;}
   var st={nombre:'',email:'',err:'',busy:false,paso:''};
   var cur=null;
   function render(){
     var m=D('modal',{maxWidth:'420px'},null);
-    var ttl=D(null,{fontSize:'17px',fontWeight:'700',color:'var(--acc)',marginBottom:'12px'},null);ttl.textContent='Nuevo socio';m.appendChild(ttl);
+    var ttl=D(null,{fontSize:'17px',fontWeight:'700',color:'var(--acc)',marginBottom:'12px'},null);ttl.textContent=opts.onCreado?'🎁 Paso 1 de 3 · Titular nuevo':'Nuevo socio';m.appendChild(ttl);
     var l1=D(null,{fontSize:'12px',color:'var(--mut)',marginBottom:'4px'},null);l1.textContent='Nombre';m.appendChild(l1);
     var nIn=INP({type:'text',value:st.nombre,placeholder:'Ej. VICTOR',autocapitalize:'characters',css:{width:'100%',marginBottom:'10px',textTransform:'uppercase'}});
     nIn.addEventListener('input',function(e){st.nombre=e.target.value;});m.appendChild(nIn);
@@ -6301,11 +6391,300 @@ function showNuevoSocio(){
     var brow=D(null,{display:'flex',gap:'6px',flexWrap:'wrap',marginBottom:'8px'},null);
     brow.appendChild(mkWaBtn(msg,{flex:'1'}));brow.appendChild(mkCpBtn(msg));
     m.appendChild(brow);
-    m.appendChild(BTN('bh','Listo',function(){closeModal();renderApp();},{width:'100%'}));
+    if(opts.onCreado)m.appendChild(BTN('ba','Continuar → 🎁 Datos del préstamo',function(){opts.onCreado(nombre);},{width:'100%'}));
+    else m.appendChild(BTN('bh','Listo',function(){closeModal();renderApp();},{width:'100%'}));
     replModal(cur,m);cur=m;
   }
   refresh();
 }
+// ════════════════ PRÉSTAMOS DE REGALO (Socios → "🎁 Regalar préstamo") ════════════════
+// Solo para préstamos nuevos. El préstamo es normal (socio = titular) y lleva además el campo
+// regalo = {tipo:'completo'|'intereses', ocasion, ocasion_otro?, ocasion_emoji?, de, beneficiario,
+// dedicatoria (≤400), fecha, creado_en}; al cerrar uno 'intereses' se agregan capital_regresa_a y
+// capital_regresa_fecha. Certificado, portal y mensajes: nunca el cliente ni int_propio.
+var REGALO_OCASIONES=[['boda','💍','Boda'],['baby_shower','🍼','Baby shower'],['bautizo','🕊️','Bautizo'],['cumpleanos','🎂','Cumpleaños'],['grado','🎓','Grado'],['otro','🎁','Otro']];
+var REGALO_DEDIC_MAX=400;
+var QR_LIB_URL='https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js';
+function esRegalo(l){return !!(l&&l.regalo&&typeof l.regalo==='object');}
+function esRegaloIntereses(l){return esRegalo(l)&&l.regalo.tipo==='intereses';}
+function regaloOcasion(r){
+  var i;if(!r)return {emoji:'🎁',nombre:''};
+  for(i=0;i<REGALO_OCASIONES.length;i++){
+    if(REGALO_OCASIONES[i][0]!==r.ocasion)continue;
+    if(r.ocasion==='otro')return {emoji:(r.ocasion_emoji||'').trim()||'🎁',nombre:(r.ocasion_otro||'').trim()||'Ocasión especial'};
+    return {emoji:REGALO_OCASIONES[i][1],nombre:REGALO_OCASIONES[i][2]};
+  }
+  return {emoji:'🎁',nombre:r.ocasion||''};
+}
+function regaloOcasionTxt(r){var o=regaloOcasion(r);return o.emoji+' '+o.nombre;}
+function nombreBonito(s){return (s||'').trim().split(/\s+/).map(function(w){return w?w.charAt(0).toUpperCase()+w.slice(1).toLowerCase():w;}).join(' ');}
+// Cifras del regalo para el titular: solo int_socio (ISc), en COP. tipo opcional (vista previa del paso 3).
+function regaloNumeros(l,tipo){
+  tipo=tipo||(l.regalo&&l.regalo.tipo)||'completo';
+  var end=loanEndMk(l);
+  var cuotas=(l.mes_comienzo&&end)?mesesCobrados(l.mes_comienzo,end):0;
+  var intMes=Math.round(ISc(l)),cap=Math.round(montoCOP(l)),totInt=intMes*cuotas;
+  return {capital:cap,intMes:intMes,cuotas:cuotas,totalInt:totInt,total:tipo==='intereses'?totInt:totInt+cap,primerPago:mesAñoCap(primerPagoMk(l)),tipo:tipo};
+}
+// WhatsApp al titular con el regalo (sin cliente ni int_propio).
+function waRegaloMsg(l){
+  var r=l.regalo||{},n=regaloNumeros(l),de=nombreBonito(r.de||'JULIAN');
+  var lines=['🎁 ¡Un regalo para '+(r.beneficiario||'ti')+'!','','Hola '+nombreBonito(l.socio)+' 👋',
+    de+' le regala a '+(r.beneficiario||'ti')+' un préstamo con motivo de: '+regaloOcasionTxt(r)+'.'];
+  if(r.dedicatoria)lines.push('','“'+r.dedicatoria+'”');
+  lines.push('',(n.tipo==='intereses'?'💰 Capital de referencia: ':'💰 Capital: ')+COP(n.capital),
+    '📈 Interés mensual: '+COP(n.intMes),
+    '🗓 '+n.cuotas+' cuota'+(n.cuotas!==1?'s':'')+' · primer pago: '+n.primerPago+' (día '+l.dia+')',
+    '🎉 Total a recibir: '+COP(n.total)+(n.tipo==='intereses'?' en intereses':' (intereses + capital)'));
+  if(n.tipo==='intereses')lines.push('ℹ️ El capital regresa a '+de+' al finalizar.');
+  lines.push('','Puedes seguirlo en tu portal (entra con tu correo y contraseña):',PORTAL_SOCIO_URL,'','¡Felicidades! 🥳');
+  return lines.join('\n');
+}
+// Cierre de un regalo de intereses: al titular, total de intereses recibidos; el capital regresó a "de".
+function waRegaloInteresesCierreMsg(loan,fechaCierre){
+  var r=loan.regalo||{},meses=loanMesesActivo(loan),tot=loanTotalInteresSocio(loan);
+  return '🎁 REGALO FINALIZADO\nHola '+nombreBonito(loan.socio)+' 👋\n\nEl regalo de '+nombreBonito(r.de||'JULIAN')+' ('+regaloOcasionTxt(r)+(r.beneficiario?' para '+r.beneficiario:'')+') terminó el '+fmtFechaLargaISO(fechaCierre)+'.\n📈 Total de intereses recibidos: '+COP(tot)+' ('+meses+' mes'+(meses!==1?'es':'')+')\nEl capital de referencia ('+COP(montoCOP(loan))+') regresó a '+nombreBonito(r.de||'JULIAN')+'.\n\n¡Que lo hayan disfrutado! 🙏';
+}
+
+// ── Asistente de 3 pasos ──
+function showRegalarPrestamo(){
+  var wz={titular:'',borrador:null,rg:null};
+  function sociosLista(){
+    var seen={},out=[],k,i;
+    function add(n){var u=(n||'').trim().toUpperCase();if(!u||u==='JULIAN'||seen[u])return;seen[u]=1;out.push(n.trim());}
+    for(k in SOCIOS_MAP){if(SOCIOS_MAP.hasOwnProperty(k))add(k);}
+    for(i=0;i<ST.loans.length;i++)add(ST.loans[i].socio);
+    out.sort(function(a,b){return a.localeCompare(b);});
+    return out;
+  }
+  function paso1(){
+    var q='';
+    var m=D('modal',{maxWidth:'440px'},null);
+    var hdr=D(null,{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:'6px'},null);
+    var h2=document.createElement('h2');h2.style.cssText='color:var(--acc);font-size:17px';h2.textContent='🎁 Paso 1 de 3 · Titular';
+    hdr.appendChild(h2);hdr.appendChild(BTN('bh','✕',closeModal,null));m.appendChild(hdr);
+    var sub=D(null,{fontSize:'12px',color:'var(--mut)',marginBottom:'12px',lineHeight:'1.5'},null);
+    sub.textContent='El titular es el socio a cuyo nombre queda el préstamo: recibe los pagos y entra al portal. Quien disfruta el regalo puede ser otra persona (p. ej. un menor).';
+    m.appendChild(sub);
+    var sIn=INP({type:'search',placeholder:'Buscar socio…',css:{width:'100%',marginBottom:'8px'}});
+    var list=D(null,{background:'var(--c2)',borderRadius:'10px',padding:'4px 8px',maxHeight:'40vh',overflowY:'auto',marginBottom:'10px'},null);
+    function pintar(){
+      list.innerHTML='';
+      var ss=sociosLista(),n=0,i;
+      for(i=0;i<ss.length;i++){
+        if(q&&ss[i].toLowerCase().indexOf(q.toLowerCase())<0)continue;
+        (function(nm){
+          var conPortal=SOCIOS_MAP.hasOwnProperty(nm.toUpperCase());
+          var r=D(null,{display:'flex',justifyContent:'space-between',alignItems:'center',padding:'11px 6px',borderBottom:'1px solid var(--bor)',cursor:'pointer'},null);
+          r.setAttribute('data-rg-socio',nm);
+          var a=D(null,{fontWeight:'700',fontSize:'14px'},null);a.textContent=nm;
+          var b=S(null,{fontSize:'10px',color:conPortal?'var(--grn)':'var(--mut)'},null);b.textContent=conPortal?'✓ con portal':'sin portal';
+          r.appendChild(a);r.appendChild(b);
+          r.addEventListener('click',function(){wz.titular=nm;paso2();});
+          list.appendChild(r);n++;
+        })(ss[i]);
+      }
+      if(n===0){var e=D(null,{fontSize:'12px',color:'var(--mut)',padding:'12px 4px'},null);e.textContent='Ningún socio coincide.';list.appendChild(e);}
+    }
+    sIn.addEventListener('input',function(e){q=e.target.value;pintar();});
+    m.appendChild(sIn);m.appendChild(list);pintar();
+    m.appendChild(BTN('bb','+ Titular nuevo (crear socio)',function(){
+      if(!FB.ready||!FB.db){showToast('Crear socios requiere conexión con Firebase');return;}
+      showNuevoSocio({onCreado:function(nombre){wz.titular=nombre;paso2();}});
+    },{width:'100%',marginBottom:'8px'}));
+    m.appendChild(BTN('bh','Cancelar',closeModal,{width:'100%'}));
+    showModal(m);
+  }
+  function paso2(){
+    showNewLoan({regalo:true,socio:wz.titular,borrador:wz.borrador,onNext:function(l){wz.borrador=l;paso3();}});
+  }
+  function paso3(){
+    var l=wz.borrador;
+    if(!wz.rg)wz.rg={tipo:'completo',ocasion:'',ocasion_otro:'',ocasion_emoji:'',de:'JULIAN',beneficiario:'',dedicatoria:'',fecha:isoToday()};
+    var rg=wz.rg,err='',cur=null;
+    function render(){
+      var m=D('modal',{maxWidth:'460px'},null);
+      var hdr=D(null,{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:'6px'},null);
+      var h2=document.createElement('h2');h2.style.cssText='color:var(--acc);font-size:17px';h2.textContent='🎁 Paso 3 de 3 · El regalo';
+      hdr.appendChild(h2);hdr.appendChild(BTN('bh','✕',closeModal,null));m.appendChild(hdr);
+      var sub=D(null,{fontSize:'12px',color:'var(--mut)',marginBottom:'12px'},null);
+      sub.textContent='Titular: '+l.socio+' · '+COP(montoCOP(l))+' · día '+l.dia;m.appendChild(sub);
+      function opt(val,label,desc){
+        var sel=rg.tipo===val;
+        var box=D(null,{border:'1px solid '+(sel?'var(--acc)':'var(--bor)'),background:sel?'var(--c2)':'transparent',borderRadius:'10px',padding:'10px 12px',marginBottom:'8px',cursor:'pointer'},null);
+        box.setAttribute('data-rg-tipo',val);
+        box.addEventListener('click',function(){rg.tipo=val;refresh();});
+        var t=D(null,{fontWeight:'700',fontSize:'14px',color:sel?'var(--acc)':'var(--txt)'},null);t.textContent=(sel?'● ':'○ ')+label;
+        var d=D(null,{fontSize:'12px',color:'var(--mut)',marginTop:'3px'},null);d.textContent=desc;
+        box.appendChild(t);box.appendChild(d);return box;
+      }
+      m.appendChild(opt('completo','Regalo completo','Recibe los intereses cada mes y, al final, el capital.'));
+      m.appendChild(opt('intereses','Solo los intereses','Recibe los intereses cada mes; al finalizar el capital regresa a '+nombreBonito(rg.de||'JULIAN')+'.'));
+      var oLbl=D(null,{fontSize:'10px',color:'var(--mut)',textTransform:'uppercase',letterSpacing:'.5px',margin:'8px 0 6px'},null);oLbl.textContent='Ocasión';m.appendChild(oLbl);
+      var chips=D(null,{display:'flex',flexWrap:'wrap',gap:'6px',marginBottom:'10px'},null);
+      REGALO_OCASIONES.forEach(function(o){
+        var sel=rg.ocasion===o[0];
+        var c=BTN('bh',o[1]+' '+o[2],function(){rg.ocasion=o[0];refresh();},{fontSize:'12px',padding:'0 10px',minHeight:'34px',borderRadius:'20px',border:'1px solid '+(sel?'var(--acc)':'var(--bor)'),background:sel?'var(--acc)':'transparent',color:sel?'#000':'var(--txt)'});
+        c.setAttribute('data-rg-ocasion',o[0]);chips.appendChild(c);
+      });
+      m.appendChild(chips);
+      if(rg.ocasion==='otro'){
+        var eIn=INP({type:'text',value:rg.ocasion_emoji,placeholder:'🎁',maxLength:4});eIn.addEventListener('input',function(e){rg.ocasion_emoji=e.target.value;});
+        var otIn=INP({type:'text',value:rg.ocasion_otro,placeholder:'Ej. Primera comunión',maxLength:40});otIn.addEventListener('input',function(e){rg.ocasion_otro=e.target.value;});
+        var g=D(null,{display:'grid',gridTemplateColumns:'70px 1fr',gap:'8px'},null);g.appendChild(FLD('Emoji',eIn));g.appendChild(FLD('¿Cuál ocasión?',otIn));m.appendChild(g);
+      }
+      var deIn=INP({type:'text',value:rg.de,placeholder:'JULIAN'});deIn.addEventListener('input',function(e){rg.de=e.target.value;});deIn.addEventListener('change',function(){refresh();});
+      var beIn=INP({type:'text',value:rg.beneficiario,placeholder:'Ej. Sofía'});beIn.addEventListener('input',function(e){rg.beneficiario=e.target.value;});
+      m.appendChild(R2(FLD('De parte de',deIn),FLD('Para (quien lo disfruta)',beIn)));
+      var ta=document.createElement('textarea');ta.maxLength=REGALO_DEDIC_MAX;ta.rows=4;ta.value=rg.dedicatoria;ta.placeholder='Unas palabras para acompañar el regalo…';
+      ta.style.cssText='width:100%;resize:vertical;font-family:inherit';
+      var cnt=D(null,{fontSize:'10px',color:'var(--mut)',textAlign:'right',marginTop:'-6px',marginBottom:'8px'},null);
+      function upCnt(){cnt.textContent=rg.dedicatoria.length+' / '+REGALO_DEDIC_MAX;}
+      ta.addEventListener('input',function(e){rg.dedicatoria=e.target.value.slice(0,REGALO_DEDIC_MAX);upCnt();});upCnt();
+      m.appendChild(FLD('Dedicatoria',ta));m.appendChild(cnt);
+      var fIn=INP({type:'date',value:rg.fecha});fIn.addEventListener('change',function(e){rg.fecha=e.target.value;});fIn.addEventListener('input',function(e){rg.fecha=e.target.value;});
+      m.appendChild(FLD('Fecha del regalo',fIn));
+      // Resumen (lo mismo que dirá el certificado)
+      var n=regaloNumeros(l,rg.tipo);
+      var rs=D(null,{background:'var(--c2)',borderRadius:'10px',padding:'10px 12px',marginBottom:'10px',fontSize:'12px',lineHeight:'1.7'},null);
+      [[rg.tipo==='intereses'?'Capital de referencia':'Capital',COP(n.capital)],['Interés mensual',COP(n.intMes)],['Cuotas',n.cuotas+' · primer pago '+n.primerPago],['Total a recibir',COP(n.total)]].forEach(function(p,ix){
+        var r=D(null,{display:'flex',justifyContent:'space-between',gap:'8px'},null);
+        var a=S(null,{color:'var(--mut)'},null);a.textContent=p[0];var b=S('mn',{fontWeight:'700',color:ix===3?'var(--grn)':'var(--txt)'},null);b.textContent=p[1];
+        r.appendChild(a);r.appendChild(b);rs.appendChild(r);
+      });
+      m.appendChild(rs);
+      if(err){var er=D(null,{fontSize:'12px',color:'var(--red)',marginBottom:'8px'},null);er.textContent=err;m.appendChild(er);}
+      var brow=D(null,{display:'flex',gap:'8px'},null);
+      brow.appendChild(BTN('bh','← Atrás',function(){paso2();},{flex:'1'}));
+      brow.appendChild(BTN('ba','🎁 Guardar regalo',guardar,{flex:'2'}));
+      m.appendChild(brow);
+      return m;
+    }
+    function refresh(){var nw=render();if(cur&&AM)replModal(cur,nw);else showModal(nw);cur=nw;}
+    function guardar(){
+      var de=(rg.de||'').trim().replace(/\s+/g,' ').toUpperCase(),be=(rg.beneficiario||'').trim().replace(/\s+/g,' ');
+      err='';
+      if(!rg.ocasion)err='Elige la ocasión.';
+      else if(rg.ocasion==='otro'&&!(rg.ocasion_otro||'').trim())err='Escribe cuál es la ocasión.';
+      else if(!de)err='Escribe de parte de quién es el regalo.';
+      else if(!be)err='Escribe para quién es el regalo.';
+      else if(!/^\d{4}-\d{2}-\d{2}$/.test(rg.fecha||''))err='Elige la fecha del regalo.';
+      else if(!(ISc(l)>0))err='El titular no recibe interés (int. socio = 0): ajusta la tasa en el paso 2.';
+      if(err){refresh();return;}
+      var r={tipo:rg.tipo==='intereses'?'intereses':'completo',ocasion:rg.ocasion,de:de,beneficiario:be,dedicatoria:(rg.dedicatoria||'').trim().slice(0,REGALO_DEDIC_MAX),fecha:rg.fecha,creado_en:new Date().toISOString()};
+      if(rg.ocasion==='otro'){r.ocasion_otro=rg.ocasion_otro.trim().slice(0,40);r.ocasion_emoji=(rg.ocasion_emoji||'').trim()||'🎁';}
+      l.regalo=r;
+      ST.loans.unshift(l);saveST();closeModal();renderApp();
+      registrarUso('regalo_creado');
+      showToast('🎁 Regalo guardado');
+      showRegaloCertificado(l.id,{nuevo:true});
+    }
+    refresh();
+  }
+  paso1();
+}
+
+// ── Certificado imprimible (media carta: 5.5 × 8.5 in = 528 × 816 px CSS) ──
+var _qrLibCbs=null;
+function cargarQrLib(cb){
+  if(window.qrcode){cb(true);return;}
+  if(_qrLibCbs){_qrLibCbs.push(cb);return;}
+  _qrLibCbs=[cb];
+  var s=document.createElement('script');s.src=QR_LIB_URL;s.async=true;
+  function fin(ok){var cbs=_qrLibCbs||[];_qrLibCbs=null;for(var i=0;i<cbs.length;i++){try{cbs[i](ok);}catch(e){}}}
+  s.onload=function(){fin(!!window.qrcode);};
+  s.onerror=function(){fin(false);};
+  document.head.appendChild(s);
+}
+// SVG del QR armado aquí (solo números → sin HTML de terceros). null si no hay librería.
+function qrSvg(texto,px){
+  try{
+    var qr=window.qrcode(0,'M');qr.addData(texto);qr.make();
+    var n=qr.getModuleCount(),q=2,tot=n+q*2,d='',r,c;
+    for(r=0;r<n;r++){for(c=0;c<n;c++){if(qr.isDark(r,c))d+='M'+(c+q)+' '+(r+q)+'h1v1h-1z';}}
+    return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 '+tot+' '+tot+'" width="'+px+'" height="'+px+'" shape-rendering="crispEdges"><rect width="'+tot+'" height="'+tot+'" fill="#fff"/><path d="'+d+'" fill="#1d2a3a"/></svg>';
+  }catch(e){return null;}
+}
+function buildRegaloCertEl(l){
+  var r=l.regalo||{},n=regaloNumeros(l),oc=regaloOcasion(r),de=nombreBonito(r.de||'JULIAN');
+  function E(tag,cls,txt){var e=document.createElement(tag);if(cls)e.className=cls;if(txt!==undefined&&txt!==null)e.textContent=txt;return e;}
+  var cert=E('div','rg-cert');
+  var inner=E('div','rg-in');cert.appendChild(inner);
+  inner.appendChild(E('div','rg-brand','JITEL CAPITAL'));
+  inner.appendChild(E('div','rg-emoji',oc.emoji));
+  inner.appendChild(E('div','rg-pre','Un regalo para'));
+  inner.appendChild(E('div','rg-name',r.beneficiario||''));
+  inner.appendChild(E('div','rg-oc',oc.nombre));
+  if(r.dedicatoria){
+    var dd=E('div','rg-ded','“'+r.dedicatoria+'”');
+    if(r.dedicatoria.length>260)dd.style.fontSize='12.5px';else if(r.dedicatoria.length>160)dd.style.fontSize='14px';
+    inner.appendChild(dd);
+  }
+  var fr=E('div','rg-from');fr.appendChild(E('span','rg-from-l','De parte de '));fr.appendChild(E('span','rg-from-n',de));inner.appendChild(fr);
+  inner.appendChild(E('div','rg-orn','✦  ✦  ✦'));
+  var g=E('div','rg-grid');
+  function cel(lbl,val,cls){var c=E('div','rg-cel'+(cls?' '+cls:''));c.appendChild(E('div','rg-cl',lbl));c.appendChild(E('div','rg-cv',val));g.appendChild(c);}
+  cel(n.tipo==='intereses'?'Capital de referencia':'Capital',COP(n.capital));
+  cel('Interés mensual',COP(n.intMes));
+  cel('Número de cuotas',String(n.cuotas));
+  cel('Total a recibir',COP(n.total),'rg-tot');
+  inner.appendChild(g);
+  inner.appendChild(E('div','rg-det',(n.tipo==='intereses'?'Recibes solo los intereses':'Recibes intereses + capital')+' · Primer pago: '+n.primerPago+' · día '+l.dia+' de cada mes'));
+  if(n.tipo==='intereses')inner.appendChild(E('div','rg-note','El capital regresa a '+de+' al finalizar.'));
+  var bot=E('div','rg-bot');
+  var qb=E('div','rg-qr');qb.appendChild(E('div','rg-qr-fb','jitelcapital.github.io/jitel-capital/socio.html'));
+  bot.appendChild(qb);
+  var st=E('div','rg-steps');st.appendChild(E('div','rg-st-t','Cómo ver tu regalo'));
+  var ol=E('ol');
+  ol.appendChild(E('li',null,'Escanea el código con la cámara del celular.'));
+  ol.appendChild(E('li',null,'Entra con el correo y la contraseña de '+nombreBonito(l.socio)+'. ¿Primera vez? Usa el enlace del correo de bienvenida o “¿Olvidaste tu contraseña?”.'));
+  ol.appendChild(E('li',null,'En “Tus préstamos” verás el regalo y cada pago.'));
+  st.appendChild(ol);bot.appendChild(st);inner.appendChild(bot);
+  inner.appendChild(E('div','rg-foot',fmtFechaLargaISO(r.fecha||isoToday())+' · Titular: '+nombreBonito(l.socio)));
+  cargarQrLib(function(ok){
+    var svg=ok?qrSvg(PORTAL_SOCIO_URL,104):null;
+    if(svg){qb.innerHTML=svg;}
+  });
+  return cert;
+}
+function imprimirRegaloCert(cert){
+  var old=document.getElementById('rg-print-root');if(old)old.remove();
+  var root=document.createElement('div');root.id='rg-print-root';
+  var c=cert.cloneNode(true);c.style.transform='none';root.appendChild(c);document.body.appendChild(root);
+  document.body.classList.add('rg-printing');
+  function fin(){window.removeEventListener('afterprint',fin);document.body.classList.remove('rg-printing');var r=document.getElementById('rg-print-root');if(r)r.remove();}
+  window.addEventListener('afterprint',fin);
+  setTimeout(function(){try{window.print();}catch(e){showToast('No se pudo abrir la impresión');fin();}},60);
+}
+function showRegaloCertificado(lid,opts){
+  opts=opts||{};
+  var l=findLoanById(lid);if(!esRegalo(l))return;
+  var m=D('modal',{maxWidth:'560px'},null);
+  var hdr=D(null,{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:'10px'},null);
+  var h2=document.createElement('h2');h2.style.cssText='color:var(--acc);font-size:17px';h2.textContent=opts.nuevo?'🎁 Regalo guardado':'🎁 Certificado de regalo';
+  hdr.appendChild(h2);hdr.appendChild(BTN('bh','✕',closeModal,null));m.appendChild(hdr);
+  var cert=buildRegaloCertEl(l);
+  var wrap=D('rg-prev',null,null);wrap.appendChild(cert);m.appendChild(wrap);
+  var row=D(null,{display:'flex',gap:'6px',flexWrap:'wrap',margin:'12px 0 8px'},null);
+  row.appendChild(BTN('ba','🖨️ Imprimir',function(){imprimirRegaloCert(cert);},{flex:'1'}));
+  row.appendChild(BTN('bb','📄 Guardar PDF',function(){showToast('En el diálogo elige “Guardar como PDF”');imprimirRegaloCert(cert);},{flex:'1'}));
+  m.appendChild(row);
+  var msg=waRegaloMsg(l);
+  var row2=D(null,{display:'flex',gap:'6px',flexWrap:'wrap',marginBottom:'8px'},null);
+  row2.appendChild(mkWaBtn(msg,{flex:'1'}));row2.appendChild(mkCpBtn(msg));m.appendChild(row2);
+  if(opts.nuevo){
+    var cm=waNuevoClienteMsg(l);
+    var cb=D(null,{background:'var(--c2)',borderRadius:'10px',padding:'10px 12px',marginBottom:'8px'},null);
+    var ct=D(null,{fontWeight:'700',fontSize:'12px',marginBottom:'6px'},null);ct.textContent='Mensaje al cliente (préstamo nuevo)';cb.appendChild(ct);
+    var cr=D(null,{display:'flex',gap:'6px'},null);cr.appendChild(mkWaBtn(cm,{flex:'1'}));cr.appendChild(mkCpBtn(cm));cb.appendChild(cr);m.appendChild(cb);
+  }
+  m.appendChild(BTN('bh','Listo ✓',closeModal,{width:'100%'}));
+  showModal(m);
+  // Vista previa: el certificado mide 528 px de ancho; se escala al ancho disponible.
+  function ajustar(){var w=wrap.clientWidth||528,s=Math.min(1,w/528);cert.style.transform='scale('+s+')';wrap.style.height=Math.ceil(816*s)+'px';}
+  ajustar();setTimeout(ajustar,60);
+}
+try{window.showRegalarPrestamo=showRegalarPrestamo;window.showRegaloCertificado=showRegaloCertificado;}catch(e){}
 try{window.migrarAFirebase=migrarAFirebase;window.jitelBootstrapAdmin=jitelBootstrapAdmin;window.jitelLogout=jitelLogout;window.jitelSocioAdd=jitelSocioAdd;window.showNuevoSocio=showNuevoSocio;}catch(e){}
 
 // ── Indicador de sincronización en topbar (☁️ Firestore / 🔄 Sincronizando / 💾 Local) ──
