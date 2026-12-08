@@ -161,6 +161,8 @@ select option{background:var(--card)}
 /* ── Certificado de préstamo de regalo (media carta 5.5×8.5 in = 528×816 px) ── */
 .rg-prev{width:100%;overflow:hidden;position:relative}
 .rg-cert{width:528px;height:816px;transform-origin:top left;background:#fbf6ea;color:#2a2418;padding:22px;box-sizing:border-box;font-family:Georgia,'Times New Roman',serif;box-shadow:0 4px 24px rgba(0,0,0,.35);-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.rg-cert{position:relative}
+.rg-cert .rg-wm{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) rotate(-32deg);font-family:-apple-system,'Segoe UI',sans-serif;font-size:58px;font-weight:800;letter-spacing:8px;color:rgba(184,137,43,.13);white-space:nowrap;pointer-events:none;user-select:none}
 .rg-cert .rg-in{height:100%;box-sizing:border-box;border:3px double #b8892b;border-radius:14px;padding:22px 30px 16px;display:flex;flex-direction:column;align-items:center;text-align:center;background:radial-gradient(ellipse at top,#fffdf6 0%,#fbf6ea 70%)}
 .rg-cert .rg-brand{font-family:-apple-system,'Segoe UI',sans-serif;font-size:10px;letter-spacing:4px;color:#9a7322;font-weight:700}
 .rg-cert .rg-emoji{font-size:56px;line-height:1;margin:18px 0 10px}
@@ -6554,6 +6556,7 @@ function showRegalarPrestamo(){
       });
       m.appendChild(rs);
       if(err){var er=D(null,{fontSize:'12px',color:'var(--red)',marginBottom:'8px'},null);er.textContent=err;m.appendChild(er);}
+      m.appendChild(BTN('bb','👁 Vista previa del certificado',vistaPrevia,{width:'100%',marginBottom:'8px'}));
       var brow=D(null,{display:'flex',gap:'8px'},null);
       brow.appendChild(BTN('bh','← Atrás',function(){paso2();},{flex:'1'}));
       brow.appendChild(BTN('ba','🎁 Guardar regalo',guardar,{flex:'2'}));
@@ -6561,6 +6564,16 @@ function showRegalarPrestamo(){
       return m;
     }
     function refresh(){var nw=render();if(cur&&AM)replModal(cur,nw);else showModal(nw);cur=nw;}
+    // Vista previa: certificado con lo escrito hasta ahora, sobre una COPIA del préstamo. No toca
+    // ST, no guarda nada ni cuenta métricas; marca de agua "VISTA PREVIA" (también al imprimir).
+    function vistaPrevia(){
+      var c={},k;for(k in l)c[k]=l[k];
+      var r={tipo:rg.tipo==='intereses'?'intereses':'completo',ocasion:rg.ocasion||'otro',de:(rg.de||'').trim().toUpperCase()||'JULIAN',beneficiario:(rg.beneficiario||'').trim()||'(nombre)',dedicatoria:(rg.dedicatoria||'').trim().slice(0,REGALO_DEDIC_MAX),fecha:/^\d{4}-\d{2}-\d{2}$/.test(rg.fecha||'')?rg.fecha:isoToday()};
+      if(r.ocasion==='otro'){r.ocasion_otro=(rg.ocasion_otro||'').trim()||(rg.ocasion?'':'Ocasión especial');r.ocasion_emoji=(rg.ocasion_emoji||'').trim()||'🎁';}
+      c.regalo=r;
+      cur=null; // el modal del paso 3 se reemplaza; al volver se redibuja
+      showRegaloCertModal(c,{preview:true,onBack:function(){refresh();}});
+    }
     function guardar(){
       var de=(rg.de||'').trim().replace(/\s+/g,' ').toUpperCase(),be=(rg.beneficiario||'').trim().replace(/\s+/g,' ');
       err='';
@@ -6605,11 +6618,13 @@ function qrSvg(texto,px){
     return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 '+tot+' '+tot+'" width="'+px+'" height="'+px+'" shape-rendering="crispEdges"><rect width="'+tot+'" height="'+tot+'" fill="#fff"/><path d="'+d+'" fill="#1d2a3a"/></svg>';
   }catch(e){return null;}
 }
-function buildRegaloCertEl(l){
+function buildRegaloCertEl(l,bopts){
+  bopts=bopts||{};
   var r=l.regalo||{},n=regaloNumeros(l),oc=regaloOcasion(r),de=nombreBonito(r.de||'JULIAN');
   function E(tag,cls,txt){var e=document.createElement(tag);if(cls)e.className=cls;if(txt!==undefined&&txt!==null)e.textContent=txt;return e;}
   var cert=E('div','rg-cert');
   var inner=E('div','rg-in');cert.appendChild(inner);
+  if(bopts.preview)cert.appendChild(E('div','rg-wm','VISTA PREVIA'));
   inner.appendChild(E('div','rg-brand','JITEL CAPITAL'));
   inner.appendChild(E('div','rg-emoji',oc.emoji));
   inner.appendChild(E('div','rg-pre','Un regalo para'));
@@ -6657,18 +6672,30 @@ function imprimirRegaloCert(cert){
   setTimeout(function(){try{window.print();}catch(e){showToast('No se pudo abrir la impresión');fin();}},60);
 }
 function showRegaloCertificado(lid,opts){
-  opts=opts||{};
   var l=findLoanById(lid);if(!esRegalo(l))return;
+  showRegaloCertModal(l,opts||{});
+}
+// opts.preview: vista previa del asistente (marca de agua, sin WhatsApp ni mensaje al cliente,
+// "← Volver al regalo" llama opts.onBack). opts.nuevo: recién guardado.
+function showRegaloCertModal(l,opts){
   var m=D('modal',{maxWidth:'560px'},null);
   var hdr=D(null,{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:'10px'},null);
-  var h2=document.createElement('h2');h2.style.cssText='color:var(--acc);font-size:17px';h2.textContent=opts.nuevo?'🎁 Regalo guardado':'🎁 Certificado de regalo';
-  hdr.appendChild(h2);hdr.appendChild(BTN('bh','✕',closeModal,null));m.appendChild(hdr);
-  var cert=buildRegaloCertEl(l);
+  var h2=document.createElement('h2');h2.style.cssText='color:var(--acc);font-size:17px';h2.textContent=opts.preview?'👁 Vista previa · sin guardar':(opts.nuevo?'🎁 Regalo guardado':'🎁 Certificado de regalo');
+  hdr.appendChild(h2);hdr.appendChild(BTN('bh','✕',opts.preview?function(){opts.onBack();}:closeModal,null));m.appendChild(hdr);
+  if(opts.preview){var pn=D(null,{fontSize:'12px',color:'var(--mut)',marginTop:'-4px',marginBottom:'10px'},null);pn.textContent='Nada se ha guardado todavía. Lleva la marca “VISTA PREVIA”.';m.appendChild(pn);}
+  var cert=buildRegaloCertEl(l,{preview:!!opts.preview});
   var wrap=D('rg-prev',null,null);wrap.appendChild(cert);m.appendChild(wrap);
   var row=D(null,{display:'flex',gap:'6px',flexWrap:'wrap',margin:'12px 0 8px'},null);
   row.appendChild(BTN('ba','🖨️ Imprimir',function(){imprimirRegaloCert(cert);},{flex:'1'}));
   row.appendChild(BTN('bb','📄 Guardar PDF',function(){showToast('En el diálogo elige “Guardar como PDF”');imprimirRegaloCert(cert);},{flex:'1'}));
   m.appendChild(row);
+  if(opts.preview){
+    m.appendChild(BTN('ba','← Volver al regalo',function(){opts.onBack();},{width:'100%'}));
+    showModal(m);
+    var ajP=function(){var w=wrap.clientWidth||528,s=Math.min(1,w/528);cert.style.transform='scale('+s+')';wrap.style.height=Math.ceil(816*s)+'px';};
+    ajP();setTimeout(ajP,60);
+    return;
+  }
   var msg=waRegaloMsg(l);
   var row2=D(null,{display:'flex',gap:'6px',flexWrap:'wrap',marginBottom:'8px'},null);
   row2.appendChild(mkWaBtn(msg,{flex:'1'}));row2.appendChild(mkCpBtn(msg));m.appendChild(row2);

@@ -444,10 +444,13 @@ input[type=email]:focus,input[type=password]:focus{border-color:var(--acc)}
 
     // ── CÁLCULOS ──
     var i,l,intS;
-    var totalCapital=0,totalInt=0,intMes=0,cobrado=0,pendiente=0;
+    // Regalos de solo intereses: su capital no es del socio (regresa a quien lo regaló), así que
+    // no suma a "Capital" ni a la distribución/rentabilidad; va aparte como "Capital de referencia
+    // (regalo)". Sus intereses sí cuentan (Interés/mes, rendimiento, estado del mes).
+    var totalCapital=0,capRefRegalo=0,totalInt=0,intMes=0,cobrado=0,pendiente=0;
     for(i=0;i<loans.length;i++){
       l=loans[i];
-      totalCapital+=montoCOP(l);
+      if(esRegaloIntereses(l))capRefRegalo+=montoCOP(l);else totalCapital+=montoCOP(l);
       if(!isCollectable(l))continue;
       intS=montoCOP(l)*(l.int_socio||0);
       totalInt+=intS; // KPI "Interés/mes" (sin cambios)
@@ -476,13 +479,15 @@ input[type=email]:focus,input[type=password]:focus{border-color:var(--acc)}
       hCard.appendChild(el('div',null,null,'No tienes préstamos activos actualmente. Aquí está tu historial.'));
       // Resumen de una línea: capital invertido y número de los finalizados, e intereses recibidos
       // con la misma fórmula que "Rendimiento acumulado" (mesesCobrados hasta su mes de fin).
-      var hCap=0,hN=0,hInt=0,hi;
+      // Los regalos de solo intereses no cuentan en "Invertiste" (capital aparte), sí en intereses.
+      var hCap=0,hN=0,hInt=0,hRef=0,hRefN=0,hi;
       for(hi=0;hi<allLoans.length;hi++){
         var hl=allLoans[hi];if(hl.status!=='paid')continue;
-        hN++;hCap+=montoCOP(hl);
+        if(esRegaloIntereses(hl)){hRefN++;hRef+=montoCOP(hl);}else{hN++;hCap+=montoCOP(hl);}
         hInt+=mesesCobrados(hl.mes_comienzo,loanEndMk(hl)||CURR_MK)*(hl.int_socio||0)*montoCOP(hl);
       }
-      if(hN>0)hCard.appendChild(el('div',null,{marginTop:'6px',fontSize:'12px',color:'var(--txt)',fontWeight:'600'},'Invertiste '+COP(hCap)+' en '+hN+' préstamo'+(hN!==1?'s':'')+' · Intereses recibidos: '+COP(hInt)));
+      if(hN>0||hRefN>0)hCard.appendChild(el('div',null,{marginTop:'6px',fontSize:'12px',color:'var(--txt)',fontWeight:'600'},(hN>0?'Invertiste '+COP(hCap)+' en '+hN+' préstamo'+(hN!==1?'s':'')+' · ':'')+'Intereses recibidos: '+COP(hInt)));
+      if(hRefN>0)hCard.appendChild(el('div',null,{marginTop:'4px',fontSize:'12px',color:'var(--acc)'},'🎁 Capital de referencia (regalo): '+COP(hRef)));
       G.appendChild(hCard);
     }else{
     // ── KPIs ──
@@ -497,8 +502,9 @@ input[type=email]:focus,input[type=password]:focus{border-color:var(--acc)}
     }
     g1.appendChild(kpi('Préstamos',String(loans.length),'var(--blu)'));
     g1.appendChild(kpi('Capital',COP(totalCapital),'var(--acc)'));
+    var capRefEl=capRefRegalo>0?el('div',null,{fontSize:'12px',color:'var(--acc)',marginTop:'8px',textAlign:'center'},'🎁 Capital de referencia (regalo): '+COP(capRefRegalo)+' · no suma a tu capital'):null;
     g1.appendChild(kpi('Interés/mes',COP(totalInt),'var(--grn)'));
-    c1.appendChild(g1);
+    c1.appendChild(g1);if(capRefEl)c1.appendChild(capRefEl);
     G.appendChild(c1);
 
     // ── MOVIMIENTO DEL MES (nuevos, cerrados y capital neto; con mes anterior) ──
@@ -538,9 +544,10 @@ input[type=email]:focus,input[type=password]:focus{border-color:var(--acc)}
       rendimientoTotal+=mElT*(al.int_socio||0)*montoCOP(al);
     }
     var projMensual=0;
-    for(ai=0;ai<loans.length;ai++){projMensual+=montoCOP(loans[ai])*(loans[ai].int_socio||0);}
+    var projPropio=0; // sin regalos de intereses: la rentabilidad es sobre el capital propio
+    for(ai=0;ai<loans.length;ai++){var pm=montoCOP(loans[ai])*(loans[ai].int_socio||0);projMensual+=pm;if(!esRegaloIntereses(loans[ai]))projPropio+=pm;}
     var proyeccion3=projMensual*3;
-    var rentabilidadAnual=totalCapital>0?(projMensual/totalCapital)*12:0;
+    var rentabilidadAnual=totalCapital>0?(projPropio/totalCapital)*12:0;
     var rentPct=parseFloat((Math.round(rentabilidadAnual*10000)/100).toFixed(2));
 
     var cV=el('div','card',null,null);
@@ -568,7 +575,7 @@ input[type=email]:focus,input[type=password]:focus{border-color:var(--acc)}
     // loanRankTag: mapea id de préstamo → {label,color} del segmento al que pertenece,
     // para que "Tus préstamos" pueda mostrar el mismo tag que la gráfica de arriba.
     var loanRankTag={};
-    var loansByCap=loans.slice().sort(function(a,b){return montoCOP(b)-montoCOP(a);});
+    var loansByCap=loans.filter(function(x){return !esRegaloIntereses(x);}).sort(function(a,b){return montoCOP(b)-montoCOP(a);});
     var topN=Math.min(loansByCap.length,4),si;
     for(si=0;si<topN;si++){
       var pctCap=totalCapital>0?montoCOP(loansByCap[si])/totalCapital*100:0;
