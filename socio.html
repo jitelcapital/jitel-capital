@@ -327,7 +327,7 @@ input[type=email]:focus,input[type=password]:focus{border-color:var(--acc)}
           if(l.status==='active')loans.push(l);
         });
         loans.sort(function(a,b){return (a.dia||0)-(b.dia||0);});
-        return pGiros.then(function(giros){clearTimeout(lento);renderedOnce=true;renderPortal(info,loans,allLoans,giros);});
+        return pGiros.then(function(giros){clearTimeout(lento);renderedOnce=true;renderPortal(info,loans,allLoans,giros);usoVisita(info.nombre);});
       })
       .catch(function(e){
         clearTimeout(lento);
@@ -765,7 +765,17 @@ input[type=email]:focus,input[type=password]:focus{border-color:var(--acc)}
         })(closedLoans[ci2],ci2);
       }
       G.appendChild(c5);
+      // Métrica ver_finalizados: una vez por carga, cuando la tarjeta aparece en pantalla.
+      try{
+        if(window.IntersectionObserver){
+          var ioF=new IntersectionObserver(function(ents){for(var ie=0;ie<ents.length;ie++){if(ents[ie].isIntersecting){usoAccion('ver_finalizados',true);ioF.disconnect();break;}}},{threshold:0.3});
+          ioF.observe(c5);
+        }
+      }catch(eio){}
     }
+
+    // ── BUZÓN ──
+    G.appendChild(buzonCard(info));
 
     // ── FOOTER ──
     var fechaStr=now.toLocaleDateString('es-CO',{day:'numeric',month:'long',year:'numeric'});
@@ -775,7 +785,91 @@ input[type=email]:focus,input[type=password]:focus{border-color:var(--acc)}
     var ftCambiar=el('div',null,{marginTop:'10px',cursor:'pointer',color:'var(--mut)',fontSize:'11px',textDecoration:'underline',display:'inline-block'},'🔑 Cambiar contraseña');
     ftCambiar.addEventListener('click',showChangePassword);
     ft.appendChild(ftCambiar);
+    ft.appendChild(el('div',null,{marginTop:'10px',fontSize:'10px',opacity:'.8'},'Registramos tus visitas para mejorar la plataforma.'));
     G.appendChild(ft);
+  }
+
+  // ── Uso del portal (uso_socios/{uid}) ──
+  // Cada carga del portal suma una visita (total, por mes y por día) y guarda ultimo_acceso;
+  // algunas acciones se cuentan por mes en acciones.{YYYY-MM}.{accion}. set merge + increment,
+  // sin esperar: nunca bloquea ni rompe el portal (las reglas solo dejan escribir el propio uid).
+  function usoMk(){var d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');}
+  function usoDia(){return usoMk()+'-'+String(new Date().getDate()).padStart(2,'0');}
+  function usoEscribir(extra){
+    try{
+      var u=auth&&auth.currentUser;if(!u||!db||!u.email)return;
+      var data={email:(u.email+'').toLowerCase()},k;
+      for(k in extra){if(extra.hasOwnProperty(k))data[k]=extra[k];}
+      db.collection('uso_socios').doc(u.uid).set(data,{merge:true}).catch(function(e){console.warn('[uso]',e&&e.code);});
+    }catch(e){}
+  }
+  function usoVisita(nombre){
+    try{
+      var FV=firebase.firestore.FieldValue,v={},d={};
+      v[usoMk()]=FV.increment(1);d[usoDia()]=FV.increment(1);
+      usoEscribir({nombre:nombre||'',ultimo_acceso:FV.serverTimestamp(),visitas_total:FV.increment(1),visitas:v,dias:d});
+    }catch(e){}
+  }
+  var USO_UNA_VEZ={};
+  function usoAccion(acc,unaVez){
+    try{
+      if(unaVez){if(USO_UNA_VEZ[acc])return;USO_UNA_VEZ[acc]=true;}
+      var a={},m={};m[acc]=firebase.firestore.FieldValue.increment(1);a[usoMk()]=m;
+      usoEscribir({acciones:a});
+    }catch(e){}
+  }
+
+  // ── Buzón "💬 ¿Qué mejorarías?" → comentarios/{id} (solo crear; el admin los lee en index.html) ──
+  var COMENT_MAX=1000;
+  function buzonCard(info){
+    var card=el('div','card',null,null);
+    var abierto=false,texto='',enviando=false,enviado=false,err='';
+    function render(){
+      card.innerHTML='';
+      var hdr=el('div',null,{display:'flex',justifyContent:'space-between',alignItems:'center',cursor:'pointer'},null);
+      hdr.appendChild(el('div','sec-title',{marginBottom:'0'},'💬 ¿Qué mejorarías?'));
+      hdr.appendChild(el('div',null,{color:'var(--mut)',fontSize:'11px'},abierto?'▾':'▸'));
+      hdr.addEventListener('click',function(){if(enviando)return;abierto=!abierto;if(!abierto&&enviado){enviado=false;texto='';}render();});
+      card.appendChild(hdr);
+      if(!abierto){card.appendChild(el('div',null,{fontSize:'12px',color:'var(--mut)',marginTop:'6px'},'Cuéntanos qué te gustaría ver o qué no funciona bien.'));return;}
+      if(enviado){
+        var ok=el('div',null,{textAlign:'center',padding:'14px 4px 4px'},null);
+        ok.appendChild(el('div',null,{fontSize:'30px'},'✅'));
+        ok.appendChild(el('div',null,{fontWeight:'700',fontSize:'14px',marginTop:'4px'},'¡Gracias! Recibimos tu comentario.'));
+        ok.appendChild(el('div',null,{fontSize:'12px',color:'var(--mut)',marginTop:'4px'},'Lo vamos a leer con calma.'));
+        var otro=btnEl('bh','Enviar otro',function(){enviado=false;texto='';render();});otro.style.marginTop='12px';otro.style.fontSize='12px';
+        ok.appendChild(otro);card.appendChild(ok);return;
+      }
+      var ta=document.createElement('textarea');
+      ta.maxLength=COMENT_MAX;ta.rows=4;ta.value=texto;ta.placeholder='Escribe aquí tu idea o lo que no te funciona…';
+      ta.style.cssText='width:100%;margin-top:10px;background:var(--c2);border:1px solid var(--bor);border-radius:8px;color:var(--txt);font-family:inherit;font-size:14px;padding:10px 12px;resize:vertical;outline:none';
+      var cnt=el('div',null,{fontSize:'10px',color:'var(--mut)',textAlign:'right',marginTop:'4px'},texto.length+' / '+COMENT_MAX);
+      ta.addEventListener('input',function(){texto=ta.value.slice(0,COMENT_MAX);cnt.textContent=texto.length+' / '+COMENT_MAX;});
+      card.appendChild(ta);card.appendChild(cnt);
+      if(err)card.appendChild(el('div','err-sm',{marginTop:'6px'},err));
+      var send=btnEl('ba',enviando?'Enviando…':'Enviar',enviar);send.style.width='100%';send.style.marginTop='8px';
+      if(enviando)send.disabled=true;
+      card.appendChild(send);
+    }
+    function enviar(){
+      var t=(texto||'').trim();
+      if(!t){err='Escribe tu comentario antes de enviar.';render();return;}
+      var u=auth&&auth.currentUser;
+      if(!u||!u.email){err='Tu sesión se cerró. Vuelve a entrar.';render();return;}
+      err='';enviando=true;render();
+      try{
+        db.collection('comentarios').add({
+          socio_email:(u.email+'').toLowerCase(),
+          nombre:(info&&info.nombre)||'',
+          texto:t.slice(0,COMENT_MAX),
+          creado_en:firebase.firestore.FieldValue.serverTimestamp(),
+          leido:false
+        }).then(function(){enviando=false;enviado=true;render();})
+          .catch(function(e){console.warn('[comentario]',e&&e.code);enviando=false;err='No se pudo enviar. Intenta de nuevo.';render();});
+      }catch(e){enviando=false;err='No se pudo enviar. Intenta de nuevo.';render();}
+    }
+    render();
+    return card;
   }
 
   // ── Mis giros ──
@@ -844,7 +938,7 @@ input[type=email]:focus,input[type=password]:focus{border-color:var(--acc)}
       var tabs=el('div',null,{display:'flex',gap:'6px',flexShrink:'0'},null);
       [[currMk,'Este mes'],[prevMk(currMk),'Mes anterior']].forEach(function(t){
         var on=mk===t[0];
-        var b=btnEl('bh',t[1],function(){mk=t[0];abierta='';render();});
+        var b=btnEl('bh',t[1],function(){if(mk!==t[0])usoAccion('cambiar_mes');mk=t[0];abierta='';render();});
         b.style.cssText='font-size:11px;padding:4px 10px;min-height:30px;'+(on?'background:var(--acc);color:#07111e;border-color:var(--acc)':'');
         tabs.appendChild(b);
       });
@@ -916,6 +1010,7 @@ input[type=email]:focus,input[type=password]:focus{border-color:var(--acc)}
       var img=document.createElement('img');img.src=u;img.style.cssText='width:100%;max-width:600px;border-radius:10px;display:block';bg.appendChild(img);
       document.body.appendChild(bg);
     }
+    usoAccion('ver_comprobante');
     if(COMP_CACHE_S[id]){mostrar(COMP_CACHE_S[id]);return;}
     db.collection('comprobantes').doc(id).get().then(function(d){
       var x=d.exists?d.data():null;

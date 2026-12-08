@@ -4332,7 +4332,8 @@ function vSocios(){
   inactivos.sort(function(a,b){return a[0].localeCompare(b[0]);});
   var w=D(null,null,null);var h2=document.createElement('h2');h2.style.cssText='color:var(--acc);font-size:20px;margin-bottom:8px';h2.textContent='Socios Inversores';w.appendChild(h2);
   if(typeof isAdmin==='function'&&isAdmin())w.appendChild(BTN('ba','+ Nuevo socio',showNuevoSocio,{width:'100%',marginBottom:'8px',fontSize:'13px'}));
-  if(!FB.ready||(typeof isAdmin==='function'&&isAdmin()))w.appendChild(BTN('bb','🎁 Regalar préstamo',showRegalarPrestamo,{width:'100%',marginBottom:'10px',fontSize:'13px'}));
+  if(!FB.ready||(typeof isAdmin==='function'&&isAdmin()))w.appendChild(BTN('bb','🎁 Regalar préstamo',showRegalarPrestamo,{width:'100%',marginBottom:'8px',fontSize:'13px'}));
+  if(FB.ready&&typeof isAdmin==='function'&&isAdmin())w.appendChild(BTN('bh','📊 Uso del portal',showUsoPortal,{width:'100%',marginBottom:'10px',fontSize:'13px'}));
   var sgBanner=alertaSinGirarBanner();if(sgBanner)w.appendChild(sgBanner); // cobrado sin girar > 3 días
   var renderSocioCard=function(name,st2,dest,inactivo){
       var exp=false,pv=false;
@@ -4491,6 +4492,8 @@ function vSocios(){
               navigator.clipboard.writeText(url).then(function(){showToast('Link copiado');}).catch(function(){showToast('No se pudo copiar');});
             }else{var ta=document.createElement('textarea');ta.value=url;document.body.appendChild(ta);ta.select();try{document.execCommand('copy');showToast('Link copiado');}catch(ex){showToast('No se pudo copiar');}document.body.removeChild(ta);}
           },{width:'100%',marginBottom:'8px',fontSize:'12px'}));
+          // Cambiar el correo de acceso al portal (solo admin con Firebase y socio con correo).
+          if(FB.ready&&isAdmin()&&SOCIOS_MAP.hasOwnProperty(name.toUpperCase()))card.appendChild(BTN('bh','✉️ Cambiar correo',function(){showCambiarCorreo(name);},{width:'100%',marginBottom:'8px',fontSize:'12px'}));
           if(!isJulian&&!inactivo){
             var brow=D(null,{display:'flex',gap:'6px',flexWrap:'wrap'},null);
             brow.appendChild(mkWaBtn(msg));
@@ -4750,7 +4753,7 @@ function showBackupModal(){
 // ── Tabla de métricas de uso (uso/{YYYY-MM}) del mes actual y el anterior ──
 var USO_LBL={tab_cobros:'Pestaña Cobros',tab_dashboard:'Pestaña Resumen',tab_loans:'Pestaña Préstamos',tab_socios:'Pestaña Socios',tab_clientes:'Pestaña Clientes',
   nuevo:'+ Nuevo (abrir)',nuevo_guardado:'+ Nuevo guardado',nuevo_guardado_continuacion:'+ Nuevo guardado (continuación)',nuevo_cancelado:'+ Nuevo cancelado sin guardar',
-  regalo_creado:'🎁 Regalo creado',
+  regalo_creado:'🎁 Regalo creado',socio_cambio_correo:'✉️ Correo de socio cambiado',
   simulador:'🧮 Simulador',nuevo_mes:'Nuevo mes (abrir)',nuevo_mes_confirmado:'Nuevo mes confirmado',
   backup_csv:'Backup CSV exportado',backup_drive:'Backup a Drive (manual)',backup_importar:'Backup importado',
   whatsapp:'WhatsApp',imagen:'Imagen para compartir',giro:'Giro registrado',giro_anulado:'Giro anulado',
@@ -6712,6 +6715,257 @@ function showRegaloCertModal(l,opts){
   ajustar();setTimeout(ajustar,60);
 }
 try{window.showRegalarPrestamo=showRegalarPrestamo;window.showRegaloCertificado=showRegaloCertificado;}catch(e){}
+// ════════════════ USO DEL PORTAL, COMENTARIOS Y CAMBIO DE CORREO (Socios, solo admin) ════════════════
+// socio.html escribe uso_socios/{uid} (visitas, ultimo_acceso, acciones) y comentarios/{id}.
+// USO_PORTAL_DESDE: desde cuándo se registra (quien entró antes aparece como "nunca").
+var USO_PORTAL_DESDE='2026-12-08';
+function fechaCorta(d){return d?d.toLocaleDateString('es-CO',{day:'numeric',month:'short',year:'numeric'}):'—';}
+function tsADate(t){try{if(!t)return null;if(t.toDate)return t.toDate();if(typeof t==='number')return new Date(t);if(typeof t==='string')return new Date(t);}catch(e){}return null;}
+function diaISO(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
+// Visitas de los últimos 30 días (hoy incluido) a partir de uso.dias.{YYYY-MM-DD}.
+function visitas30(uso){
+  var dias=(uso&&uso.dias)||{},desde=new Date();desde.setDate(desde.getDate()-29);
+  var k0=diaISO(desde),t=0,k;
+  for(k in dias){if(dias.hasOwnProperty(k)&&k>=k0)t+=(+dias[k]||0);}
+  return t;
+}
+// Recordatorio por WhatsApp: link del portal, pasos y "¿Olvidaste tu contraseña?". Sin clientes ni tasas.
+function waRecordatorioPortal(nombre,email){
+  return 'Hola '+nombreBonito(nombre)+' 👋, te recuerdo que tienes tu portal de JiTel Capital, donde ves tus préstamos, pagos y giros.\n\n'+
+    'Para entrar:\n'+
+    '1) Abre: '+PORTAL_SOCIO_URL+'\n'+
+    '2) Escribe tu correo'+(email?' ('+email+')':'')+' y tu contraseña.\n'+
+    '3) ¿No recuerdas la contraseña? Escribe tu correo y toca "¿Olvidaste tu contraseña?". Te llega un enlace para crear una nueva (si no lo ves, revisa spam).\n\n'+
+    'Cualquier duda me escribes.';
+}
+function showUsoPortal(){
+  if(!FB.ready||!FB.db||!isAdmin()){showToast('Requiere sesión de admin con Firebase');return;}
+  var cur=null,data=null,err='',verTodos=false;
+  function render(){
+    var m=D('modal',{maxWidth:'580px'},null);
+    var hdr=D(null,{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:'6px'},null);
+    var h2=document.createElement('h2');h2.style.cssText='color:var(--acc);font-size:17px';h2.textContent='📊 Uso del portal';
+    hdr.appendChild(h2);hdr.appendChild(BTN('bh','✕',closeModal,null));m.appendChild(hdr);
+    var sub=D(null,{fontSize:'11px',color:'var(--mut)',marginBottom:'12px'},null);sub.textContent='Visitas registradas desde '+fmtFechaLargaISO(USO_PORTAL_DESDE)+'. Quien entró antes aparece como "nunca" hasta su próxima visita.';m.appendChild(sub);
+    if(err){var e=D(null,{fontSize:'12px',color:'var(--red)',marginBottom:'10px'},null);e.textContent=err;m.appendChild(e);}
+    if(!data&&!err){var ld=D(null,{fontSize:'13px',color:'var(--mut)',padding:'20px 0',textAlign:'center'},null);ld.textContent='Cargando…';m.appendChild(ld);return m;}
+    if(!data)return m;
+    var filas=data.filas;
+    function secTtl(t){var s=D(null,{fontSize:'11px',color:'var(--mut)',textTransform:'uppercase',letterSpacing:'1px',margin:'14px 0 6px'},null);s.textContent=t;return s;}
+    // Tabla por socio
+    m.appendChild(secTtl('Por socio ('+filas.length+')'));
+    var tb=D(null,{background:'var(--c2)',borderRadius:'10px',padding:'4px 10px'},null);
+    var th=D(null,{display:'grid',gridTemplateColumns:'1.3fr 1.2fr .8fr .8fr',gap:'6px',fontSize:'10px',color:'var(--mut)',padding:'6px 0',borderBottom:'1px solid var(--bor)'},null);
+    ['Socio','Último acceso','Visitas 30 d','Días sin entrar'].forEach(function(t){var c=D(null,null,null);c.textContent=t;th.appendChild(c);});tb.appendChild(th);
+    filas.forEach(function(f){
+      var r=D(null,{display:'grid',gridTemplateColumns:'1.3fr 1.2fr .8fr .8fr',gap:'6px',fontSize:'12px',padding:'7px 0',borderBottom:'1px solid var(--bor)',alignItems:'center'},null);
+      var c1=D(null,{fontWeight:'700',overflow:'hidden',textOverflow:'ellipsis'},null);c1.textContent=f.nombre;
+      var c2=D(null,{color:f.ultimo?'var(--txt)':'var(--mut)'},null);c2.textContent=f.ultimo?fechaCorta(f.ultimo):'Nunca';
+      var c3=D('mn',{fontWeight:'700'},null);c3.textContent=String(f.v30);
+      var c4=D('mn',{fontWeight:'700',color:f.diasSin===null?'var(--mut)':(f.diasSin>30?'var(--red)':'var(--grn)')},null);c4.textContent=f.diasSin===null?'—':String(f.diasSin);
+      r.appendChild(c1);r.appendChild(c2);r.appendChild(c3);r.appendChild(c4);tb.appendChild(r);
+    });
+    m.appendChild(tb);
+    function listaRecordar(titulo,arr,vacio){
+      m.appendChild(secTtl(titulo+' ('+arr.length+')'));
+      if(arr.length===0){var n=D(null,{fontSize:'12px',color:'var(--mut)',padding:'2px 0 6px'},null);n.textContent=vacio;m.appendChild(n);return;}
+      arr.forEach(function(f){
+        var r=D(null,{display:'flex',justifyContent:'space-between',alignItems:'center',gap:'8px',padding:'7px 0',borderBottom:'1px solid var(--bor)'},null);
+        var l=D(null,{minWidth:'0'},null);
+        var a=D(null,{fontWeight:'700',fontSize:'13px'},null);a.textContent=f.nombre;l.appendChild(a);
+        var b=D(null,{fontSize:'11px',color:'var(--mut)'},null);b.textContent=f.ultimo?('Último acceso: '+fechaCorta(f.ultimo)+' · '+f.diasSin+' días'):f.email;l.appendChild(b);
+        r.appendChild(l);
+        var msg=waRecordatorioPortal(f.nombre,f.email);
+        var bw=D(null,{display:'flex',gap:'6px',flexShrink:'0'},null);
+        bw.appendChild(mkWaBtn(msg,{fontSize:'12px',minHeight:'34px',padding:'0 10px'}));bw.appendChild(mkCpBtn(msg));
+        r.appendChild(bw);m.appendChild(r);
+      });
+    }
+    listaRecordar('Nunca han entrado',filas.filter(function(f){return !f.ultimo;}),'Todos los socios han entrado al menos una vez.');
+    listaRecordar('Más de 30 días sin entrar',filas.filter(function(f){return f.ultimo&&f.diasSin>30;}),'Nadie lleva más de 30 días sin entrar.');
+    // Comentarios
+    var noLeidos=data.coms.filter(function(c){return !c.leido;}).length;
+    m.appendChild(secTtl('💬 Comentarios ('+noLeidos+' sin leer de '+data.coms.length+')'));
+    var lista=data.coms.filter(function(c){return verTodos||!c.leido;});
+    if(lista.length===0){var nc=D(null,{fontSize:'12px',color:'var(--mut)',padding:'2px 0 6px'},null);nc.textContent=data.coms.length?'No hay comentarios sin leer.':'Aún no hay comentarios.';m.appendChild(nc);}
+    lista.forEach(function(c){
+      var box=D(null,{border:'1px solid '+(c.leido?'var(--bor)':'var(--acc)'),background:c.leido?'transparent':'var(--c2)',borderRadius:'10px',padding:'10px 12px',marginBottom:'8px'},null);
+      var t=D(null,{display:'flex',justifyContent:'space-between',gap:'8px',fontSize:'11px',color:'var(--mut)',marginBottom:'4px'},null);
+      var who=S(null,{fontWeight:'700',color:'var(--txt)'},null);who.textContent=(c.leido?'':'● ')+(c.nombre||c.socio_email||'—');
+      var when=S(null,null,null);when.textContent=fechaCorta(tsADate(c.creado_en));
+      t.appendChild(who);t.appendChild(when);box.appendChild(t);
+      var tx=D(null,{fontSize:'13px',whiteSpace:'pre-wrap',wordBreak:'break-word',lineHeight:'1.45'},null);tx.textContent=c.texto||'';box.appendChild(tx);
+      if(!c.leido){
+        box.appendChild(BTN('bh',c._marcando?'Guardando…':'✓ Marcar leído',function(){
+          if(c._marcando)return;c._marcando=true;refresh();
+          FB.db.collection('comentarios').doc(c.id).update({leido:true}).then(function(){c.leido=true;c._marcando=false;refresh();})
+            .catch(function(e){c._marcando=false;showToast('No se pudo marcar: '+((e&&e.code)||''));refresh();});
+        },{width:'100%',marginTop:'8px',fontSize:'12px',minHeight:'34px'}));
+      }
+      m.appendChild(box);
+    });
+    if(data.coms.length>noLeidos)m.appendChild(BTN('bh',verTodos?'Ocultar leídos':'Ver también los leídos',function(){verTodos=!verTodos;refresh();},{width:'100%',fontSize:'12px',marginTop:'4px'}));
+    return m;
+  }
+  function refresh(){var sc=AM&&AM.querySelector('.modal')?AM.querySelector('.modal').scrollTop:0;var nw=render();if(cur&&AM)replModal(cur,nw);else showModal(nw);cur=nw;nw.scrollTop=sc;}
+  refresh();
+  Promise.all([
+    FB.db.collection('uso_socios').get(),
+    FB.db.collection('comentarios').orderBy('creado_en','desc').limit(300).get()
+  ]).then(function(res){
+    var porEmail={};res[0].forEach(function(d){var u=d.data()||{};if(u.email)porEmail[(u.email+'').toLowerCase()]=u;});
+    var coms=[];res[1].forEach(function(d){var c=d.data()||{};c.id=d.id;coms.push(c);});
+    var hoy=new Date(),filas=[],k;
+    for(k in SOCIOS_MAP){
+      if(!SOCIOS_MAP.hasOwnProperty(k))continue;
+      var em=SOCIOS_MAP[k],u=porEmail[em]||null,ult=u?tsADate(u.ultimo_acceso):null;
+      filas.push({nombre:k,email:em,ultimo:ult,v30:visitas30(u),diasSin:ult?Math.max(0,Math.floor((hoy-ult)/86400000)):null});
+    }
+    // Primero los que llevan más tiempo sin entrar (nunca arriba), luego por nombre.
+    filas.sort(function(a,b){var da=a.diasSin===null?1e9:a.diasSin,db2=b.diasSin===null?1e9:b.diasSin;return db2-da||a.nombre.localeCompare(b.nombre);});
+    data={filas:filas,coms:coms};refresh();
+  }).catch(function(e){
+    console.warn('[usoPortal]',e);
+    err=(e&&e.code==='permission-denied')?'Sin permiso para leer uso_socios/comentarios: publica las reglas nuevas (firestore.rules) en Firebase Console.':'No se pudo cargar: '+((e&&e.message)||e);
+    refresh();
+  });
+}
+
+// ── Cambiar el correo de acceso de un socio ──
+// Crea el usuario Auth con el correo nuevo (app secundaria, como showNuevoSocio) y le envía el
+// correo de contraseña en español; luego mueve socio_email de giros, comprobantes y
+// comprobantes_idx (consultas por el correo viejo), actualiza socios/{code}.email y por último
+// SOCIOS_MAP + préstamos (fbPushAll los sube con el correo nuevo). El orden deja reintentar si
+// algo falla: todo es idempotente y socios/{code} se cambia al final.
+// El usuario viejo NO se puede deshabilitar desde el navegador: Firebase Console → Authentication.
+function waCambioCorreoMsg(nombre,email){
+  return 'Hola '+nombreBonito(nombre)+' 👋, ya cambiamos tu correo de acceso al portal de JiTel Capital a '+email+'.\n\n'+
+    '1) Te llegará un correo de noreply@jitel-capital.firebaseapp.com (si no lo ves, revisa spam).\n'+
+    '2) Abre el enlace y crea tu contraseña. El enlace vence en 1 hora.\n'+
+    '3) Entra con '+email+' y esa contraseña:\n'+PORTAL_SOCIO_URL+'\n\n'+
+    'Si el enlace se vence, en el portal escribe tu correo y toca "¿Olvidaste tu contraseña?". El correo anterior ya no da acceso.';
+}
+function batchEnLotes(ops){ // ops: [{ref, data}] → updates en lotes de 400
+  var p=Promise.resolve(),i;
+  for(i=0;i<ops.length;i+=400){
+    (function(lote){p=p.then(function(){var b=FB.db.batch();lote.forEach(function(o){b.update(o.ref,o.data);});return b.commit();});})(ops.slice(i,i+400));
+  }
+  return p;
+}
+function showCambiarCorreo(nombre){
+  if(!FB.ready||!FB.db||!isAdmin()){showToast('Solo admin puede cambiar correos');return;}
+  nombre=(nombre||'').toUpperCase();
+  var viejo=SOCIOS_MAP[nombre];
+  if(!viejo){showToast(nombre+' no tiene correo de portal');return;}
+  var st={email:'',err:'',busy:false,paso:''},cur=null;
+  function render(){
+    var m=D('modal',{maxWidth:'440px'},null);
+    var ttl=D(null,{fontSize:'17px',fontWeight:'700',color:'var(--acc)',marginBottom:'6px'},null);ttl.textContent='✉️ Cambiar correo · '+nombre;m.appendChild(ttl);
+    var ac=D(null,{fontSize:'12px',color:'var(--mut)',marginBottom:'12px',lineHeight:'1.5'},null);
+    ac.textContent='Correo actual: '+viejo+'. Se crea el acceso con el correo nuevo, se le envía el correo para crear su contraseña y se mueven sus préstamos, giros y comprobantes al correo nuevo.';
+    m.appendChild(ac);
+    var l2=D(null,{fontSize:'12px',color:'var(--mut)',marginBottom:'4px'},null);l2.textContent='Correo nuevo (personal)';m.appendChild(l2);
+    var eIn=INP({type:'email',value:st.email,placeholder:'nombre@correo.com',autocapitalize:'none',css:{width:'100%',marginBottom:'10px'}});
+    eIn.addEventListener('input',function(e){st.email=e.target.value;});m.appendChild(eIn);
+    if(st.err){var er=D(null,{fontSize:'12px',color:'var(--red)',marginBottom:'10px',lineHeight:'1.5'},null);er.textContent=st.err;m.appendChild(er);}
+    if(st.busy){var bz=D(null,{fontSize:'12px',color:'var(--mut)',marginBottom:'10px'},null);bz.textContent='⏳ '+st.paso;m.appendChild(bz);}
+    var brow=D(null,{display:'flex',gap:'8px'},null);
+    brow.appendChild(BTN('bh','Cancelar',function(){if(!st.busy)closeModal();},{flex:'1'}));
+    var ok=BTN('ba',st.busy?'Cambiando…':'Cambiar correo',confirmar,{flex:'1'});if(st.busy)ok.disabled=true;
+    brow.appendChild(ok);m.appendChild(brow);
+    return m;
+  }
+  function refresh(){var nw=render();if(cur&&AM)replModal(cur,nw);else showModal(nw);cur=nw;}
+  function fallo(msg){st.busy=false;st.err=msg;refresh();}
+  function confirmar(){
+    if(st.busy)return;
+    var nuevo=(st.email||'').trim().toLowerCase();
+    st.err='';
+    if(!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(nuevo))return fallo('Correo inválido.');
+    if(nuevo===viejo)return fallo('Es el mismo correo actual.');
+    for(var k in SOCIOS_MAP){if(SOCIOS_MAP.hasOwnProperty(k)&&k!==nombre&&SOCIOS_MAP[k]===nuevo)return fallo('Ese correo ya es de '+k+'.');}
+    showConfirm({title:'¿Cambiar el correo de '+nombre+'?',msg:viejo+' → '+nuevo+'. El correo anterior deja de dar acceso al portal.',confirmLbl:'Sí, cambiar',danger:false,
+      onConfirm:function(){cur=null;refresh();cambiar(nuevo);},onCancel:function(){cur=null;refresh();}});
+  }
+  function cambiar(nuevo){
+    st.busy=true;st.paso='Buscando socio…';refresh();
+    var res={giros:0,comps:0,loans:0},sociosRef=null;
+    FB.db.collection('socios').where('email','==',viejo).get().then(function(snap){
+      if(snap.empty)throw {jitel:'No se encontró socios con el correo '+viejo+'.'};
+      sociosRef=snap.docs[0].ref;
+      st.paso='Creando acceso con el correo nuevo…';refresh();
+      var au=authSecundaria();
+      return au.setPersistence(firebase.auth.Auth.Persistence.NONE).catch(function(){})
+        .then(function(){return au.createUserWithEmailAndPassword(nuevo,passAleatoria());})
+        .catch(function(e){if(e&&e.code==='auth/email-already-in-use')return null;throw {jitel:'No se pudo crear el acceso: '+((e&&e.message)||e)};})
+        .then(function(){
+          st.paso='Enviando correo de contraseña…';refresh();
+          au.languageCode='es';
+          return au.sendPasswordResetEmail(nuevo,{url:PORTAL_SOCIO_URL,handleCodeInApp:false}).catch(function(e){
+            if(e&&(e.code==='auth/unauthorized-continue-uri'||e.code==='auth/invalid-continue-uri'))return au.sendPasswordResetEmail(nuevo);
+            throw e;
+          }).catch(function(e){console.warn('[cambioCorreo] reset:',e&&e.message);st.resetFallo=true;});
+        })
+        .then(function(){return au.signOut().catch(function(){});});
+    }).then(function(){
+      st.paso='Moviendo giros…';refresh();
+      return FB.db.collection('giros').where('socio_email','==',viejo).get();
+    }).then(function(gs){
+      var ops=[];gs.forEach(function(d){ops.push({ref:d.ref,data:{socio_email:nuevo}});});
+      res.giros=ops.length;
+      return batchEnLotes(ops);
+    }).then(function(){
+      st.paso='Moviendo comprobantes…';refresh();
+      return FB.db.collection('comprobantes_idx').where('socio_email','==',viejo).get();
+    }).then(function(cs){
+      var ops=[];
+      cs.forEach(function(d){
+        ops.push({ref:FB.db.collection('comprobantes').doc(d.id),data:{socio_email:nuevo}});
+        ops.push({ref:d.ref,data:{socio_email:nuevo}});
+      });
+      res.comps=ops.length/2;
+      return batchEnLotes(ops);
+    }).then(function(){
+      st.paso='Actualizando socio…';refresh();
+      return sociosRef.update({email:nuevo,email_anterior:viejo,email_cambiado_en:Date.now()});
+    }).then(function(){
+      // Local: SOCIOS_MAP, giros en cache y préstamos (loanToDoc pone el socio_email nuevo).
+      SOCIOS_MAP[nombre]=nuevo;
+      var i;
+      for(i=0;i<GIROS.length;i++){if(GIROS[i].socio_email===viejo)GIROS[i].socio_email=nuevo;}
+      saveGirosLocal();
+      for(i=0;i<ST.loans.length;i++){
+        var l=ST.loans[i];
+        if((l.socio||'').toUpperCase()===nombre){if(l.socio_email)l.socio_email=nuevo;if(l.id)_fbBase[l.id]='__forzar__';res.loans++;}
+      }
+      saveST();
+      registrarUso('socio_cambio_correo');
+      exito(nuevo,res);
+    }).catch(function(e){
+      console.error('[cambioCorreo]',e);
+      fallo(((e&&e.jitel)||('Error: '+((e&&e.message)||e)))+' Puedes volver a intentarlo: lo que ya se hizo no se repite.');
+    });
+  }
+  function exito(nuevo,res){
+    var msg=waCambioCorreoMsg(nombre,nuevo);
+    var m=D('modal',{maxWidth:'440px'},null);
+    var ico=D(null,{fontSize:'34px',textAlign:'center',marginBottom:'6px'},null);ico.textContent='✅';m.appendChild(ico);
+    var t=D(null,{fontSize:'16px',fontWeight:'700',color:'var(--grn)',textAlign:'center',marginBottom:'6px'},null);t.textContent='Correo de '+nombre+' cambiado';m.appendChild(t);
+    var sub=D(null,{fontSize:'12px',color:'var(--mut)',textAlign:'center',marginBottom:'12px',lineHeight:'1.5'},null);
+    sub.textContent=viejo+' → '+nuevo+' · '+res.loans+' préstamo'+(res.loans!==1?'s':'')+', '+res.giros+' giro'+(res.giros!==1?'s':'')+', '+res.comps+' comprobante'+(res.comps!==1?'s':'')+(st.resetFallo?' · ⚠️ no se pudo enviar el correo de contraseña':' · correo de contraseña enviado');
+    m.appendChild(sub);
+    var dz=D(null,{background:'var(--c2)',border:'1px solid var(--acc)',borderRadius:'10px',padding:'10px 12px',fontSize:'12px',lineHeight:'1.55',marginBottom:'10px'},null);
+    dz.textContent='Deshabilita el usuario viejo: Firebase Console → Authentication → Usuarios → busca '+viejo+' → ⋮ → Inhabilitar cuenta. Aunque no lo hagas, ese correo ya no ve nada en el portal (no está en socios).';
+    m.appendChild(dz);
+    var pvb=D('pvb',{marginBottom:'10px'},null);pvb.textContent=msg;m.appendChild(pvb);
+    var brow=D(null,{display:'flex',gap:'6px',flexWrap:'wrap',marginBottom:'8px'},null);
+    brow.appendChild(mkWaBtn(msg,{flex:'1'}));brow.appendChild(mkCpBtn(msg));m.appendChild(brow);
+    m.appendChild(BTN('bh','Listo',function(){closeModal();renderApp();},{width:'100%'}));
+    replModal(cur,m);cur=m;
+  }
+  refresh();
+}
+try{window.showUsoPortal=showUsoPortal;window.showCambiarCorreo=showCambiarCorreo;}catch(e){}
 try{window.migrarAFirebase=migrarAFirebase;window.jitelBootstrapAdmin=jitelBootstrapAdmin;window.jitelLogout=jitelLogout;window.jitelSocioAdd=jitelSocioAdd;window.showNuevoSocio=showNuevoSocio;}catch(e){}
 
 // ── Indicador de sincronización en topbar (☁️ Firestore / 🔄 Sincronizando / 💾 Local) ──

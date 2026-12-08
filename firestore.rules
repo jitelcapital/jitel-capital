@@ -43,7 +43,10 @@ service cloud.firestore {
     match /giros/{giroId} {
       allow read: if isAdmin() || esMiEmail(resource.data.socio_email);
       allow create: if isAdmin();
-      allow update, delete: if false;
+      // Los giros no se editan: la única excepción es mover socio_email (cambio de correo del socio).
+      allow update: if isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['socio_email']);
+      allow delete: if false;
     }
     // Comprobantes de giros (imagen JPEG en base64, ≤300 KB). Nunca se borran.
     match /comprobantes/{giroId} {
@@ -62,6 +65,31 @@ service cloud.firestore {
     // Métricas de uso de la app (contadores por mes, uso/{YYYY-MM}). Solo admin.
     match /uso/{mes} {
       allow read, write: if isAdmin();
+    }
+    // Uso del portal del socio (socio.html): cada socio escribe solo su propio documento
+    // (id = su uid, email = su correo); el admin lo lee. Nadie lo borra.
+    match /uso_socios/{uid} {
+      allow read: if isAdmin();
+      allow create, update: if request.auth != null
+        && request.auth.uid == uid
+        && esMiEmail(request.resource.data.email)
+        && request.resource.data.keys().hasOnly(['email', 'nombre', 'ultimo_acceso', 'visitas_total', 'visitas', 'dias', 'acciones']);
+      allow delete: if false;
+    }
+    // Buzón "¿Qué mejorarías?": el socio crea con su propio correo (texto 1–1000, leido:false);
+    // el admin lee y solo puede cambiar leido. Nadie borra.
+    match /comentarios/{id} {
+      allow read: if isAdmin();
+      allow create: if esMiEmail(request.resource.data.socio_email)
+        && request.resource.data.keys().hasOnly(['socio_email', 'nombre', 'texto', 'creado_en', 'leido'])
+        && request.resource.data.texto is string
+        && request.resource.data.texto.size() > 0
+        && request.resource.data.texto.size() <= 1000
+        && request.resource.data.leido == false;
+      allow update: if isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['leido'])
+        && request.resource.data.leido is bool;
+      allow delete: if false;
     }
     match /portal_clientes/{clienteId} {
       allow read: if true;
