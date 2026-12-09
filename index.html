@@ -4856,7 +4856,7 @@ function showBackupModal(){
 // ── Tabla de métricas de uso (uso/{YYYY-MM}) del mes actual y el anterior ──
 var USO_LBL={tab_cobros:'Pestaña Cobros',tab_dashboard:'Pestaña Resumen',tab_loans:'Pestaña Préstamos',tab_socios:'Pestaña Socios',tab_clientes:'Pestaña Clientes',
   nuevo:'+ Nuevo (abrir)',nuevo_guardado:'+ Nuevo guardado',nuevo_guardado_continuacion:'+ Nuevo guardado (continuación)',nuevo_cancelado:'+ Nuevo cancelado sin guardar',
-  regalo_creado:'🎁 Regalo creado',regalo_existente:'🎁 Regalo de préstamo existente',socio_sin_correo:'Nuevo socio sin correo (portal pendiente)',socio_portal_activado:'✉️ Portal activado',socio_eliminado:'🗑 Socio eliminado',socio_cambio_correo:'✉️ Correo de socio cambiado',
+  regalo_creado:'🎁 Regalo creado',regalo_existente:'🎁 Regalo de préstamo existente',regalo_pdf:'🎁 Certificado PDF',regalo_imprimir:'🎁 Certificado impreso (PDF iPhone)',regalo_imagen:'🎁 Certificado imagen',socio_sin_correo:'Nuevo socio sin correo (portal pendiente)',socio_portal_activado:'✉️ Portal activado',socio_eliminado:'🗑 Socio eliminado',socio_cambio_correo:'✉️ Correo de socio cambiado',
   simulador:'🧮 Simulador',nuevo_mes:'Nuevo mes (abrir)',nuevo_mes_confirmado:'Nuevo mes confirmado',
   backup_csv:'Backup CSV exportado',backup_drive:'Backup a Drive (manual)',backup_importar:'Backup importado',
   whatsapp:'WhatsApp',imagen:'Imagen para compartir',giro:'Giro registrado',giro_anulado:'Giro anulado',
@@ -7097,6 +7097,7 @@ function buildRegaloCertEl(l,bopts){
   var bot=E('div','rg-bot');
   // Titular sin correo (portal pendiente): el QR abre WhatsApp a Julian para activar el portal.
   var sinCorreo=(typeof bopts.sinCorreo==='boolean')?bopts.sinCorreo:titularSinCorreo(l.socio),qrUrl=sinCorreo?waActivarUrl():PORTAL_SOCIO_URL;
+  cert._rgQrUrl=qrUrl; // para dibujar el QR en canvas al exportar PDF/imagen
   var qb=E('div','rg-qr');qb.appendChild(E('div','rg-qr-fb',sinCorreo?'wa.me/'+WA_JULIAN:'jitelcapital.github.io/jitel-capital/socio.html'));
   bot.appendChild(qb);
   var st=E('div','rg-steps');
@@ -7129,6 +7130,150 @@ function imprimirRegaloCert(cert){
   window.addEventListener('afterprint',fin);
   setTimeout(function(){try{window.print();}catch(e){showToast('No se pudo abrir la impresión');fin();}},60);
 }
+// ── Exportar certificado a PDF / PNG (html2canvas + jsPDF de cdnjs, versión fija, bajo demanda) ──
+// En iOS con la app abierta desde el ícono de inicio window.print() no hace nada: ahí "Imprimir" usa el PDF.
+var RG_H2C_URL='https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js';
+var RG_JSPDF_URL='https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js';
+var _rgLibCbs={};
+function cargarLibUrl(url,listo,cb){
+  if(listo()){cb(true);return;}
+  if(_rgLibCbs[url]){_rgLibCbs[url].push(cb);return;}
+  _rgLibCbs[url]=[cb];
+  var s=document.createElement('script');s.src=url;s.async=true;
+  function fin(ok){var cbs=_rgLibCbs[url]||[];delete _rgLibCbs[url];if(!ok&&s.parentNode)s.parentNode.removeChild(s);for(var i=0;i<cbs.length;i++){try{cbs[i](ok);}catch(e){}}}
+  s.onload=function(){fin(listo());};
+  s.onerror=function(){fin(false);};
+  document.head.appendChild(s);
+}
+function esIOSStandalone(){
+  var sa=window.navigator.standalone===true;
+  try{if(!sa&&window.matchMedia)sa=window.matchMedia('(display-mode: standalone)').matches;}catch(e){}
+  return esIOS()&&sa;
+}
+// Regalo-<beneficiario>-<ocasion>: sin tildes ni caracteres raros, para que el nombre sirva en Archivos/WhatsApp.
+function regaloArchivoBase(l,preview){
+  var r=(l&&l.regalo)||{};
+  function limpio(t){
+    t=String(t||'');try{t=t.normalize('NFD').replace(/[\u0300-\u036f]/g,'');}catch(e){}
+    return t.replace(/[^A-Za-z0-9]+/g,'-').replace(/^-+|-+$/g,'');
+  }
+  var b=limpio(r.beneficiario)||'Beneficiario',o=limpio(regaloOcasion(r).nombre)||'Regalo';
+  return 'Regalo-'+b+'-'+o+(preview?'-Vista-previa':'');
+}
+// cb(canvas|null, err): renderiza una copia del certificado a 2x (1056 × 1632). El QR se dibuja en un
+// <canvas> (con el SVG, Safari puede dejar el canvas "contaminado" o en blanco).
+function regaloCertCanvas(cert,preview,cb){
+  cargarLibUrl(RG_H2C_URL,function(){return typeof window.html2canvas==='function';},function(ok){
+    if(!ok){cb(null,'No se pudo cargar el generador (¿sin internet?)');return;}
+    cargarQrLib(function(qrOk){
+      var host=document.createElement('div');
+      host.style.cssText='position:fixed;left:-10000px;top:0;width:528px;height:816px;overflow:hidden;pointer-events:none;z-index:-1';
+      var c=cert.cloneNode(true);
+      c.style.transform='none';c.style.boxShadow='none';c.style.margin='0';
+      if(!preview){var wm=c.querySelector('.rg-wm');if(wm)wm.parentNode.removeChild(wm);}
+      var qb=c.querySelector('.rg-qr');
+      if(qb&&qrOk&&cert._rgQrUrl){
+        try{
+          var qr=window.qrcode(0,'M');qr.addData(cert._rgQrUrl);qr.make();
+          var n=qr.getModuleCount(),q=2,tot=n+q*2,px=208,m=px/tot,cv=document.createElement('canvas'),x,y;
+          cv.width=px;cv.height=px;cv.style.cssText='width:104px;height:104px;display:block';
+          var ctx=cv.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,px,px);ctx.fillStyle='#1d2a3a';
+          for(y=0;y<n;y++){for(x=0;x<n;x++){if(qr.isDark(y,x))ctx.fillRect(Math.floor((x+q)*m),Math.floor((y+q)*m),Math.ceil(m),Math.ceil(m));}}
+          qb.innerHTML='';qb.appendChild(cv);
+        }catch(e){}
+      }
+      host.appendChild(c);document.body.appendChild(host);
+      var listoFonts=(document.fonts&&document.fonts.ready)?document.fonts.ready:Promise.resolve();
+      listoFonts.then(function(){
+        return window.html2canvas(c,{scale:2,backgroundColor:'#fbf6ea',useCORS:true,logging:false,width:528,height:816,scrollX:0,scrollY:0,windowWidth:1024,windowHeight:1200});
+      }).then(function(canvas){
+        if(host.parentNode)host.parentNode.removeChild(host);
+        cb(canvas,null);
+      }).catch(function(e){
+        if(host.parentNode)host.parentNode.removeChild(host);
+        console.error('[certificado · canvas]',e);
+        cb(null,'No se pudo generar el certificado');
+      });
+    });
+  });
+}
+function regaloCertPdfBlob(canvas,cb){
+  cargarLibUrl(RG_JSPDF_URL,function(){return !!(window.jspdf&&window.jspdf.jsPDF);},function(ok){
+    if(!ok){cb(null,'No se pudo cargar el generador de PDF (¿sin internet?)');return;}
+    try{
+      var doc=new window.jspdf.jsPDF({orientation:'portrait',unit:'in',format:[5.5,8.5],compress:true});
+      doc.addImage(canvas.toDataURL('image/jpeg',0.95),'JPEG',0,0,5.5,8.5,undefined,'FAST');
+      cb(doc.output('blob'),null);
+    }catch(e){console.error('[certificado · pdf]',e);cb(null,'No se pudo armar el PDF');}
+  });
+}
+function regaloCertPngBlob(canvas,cb){
+  try{
+    if(canvas.toBlob){canvas.toBlob(function(b){cb(b,b?null:'No se pudo armar la imagen');},'image/png');return;}
+  }catch(e){}
+  try{
+    var du=canvas.toDataURL('image/png'),bin=atob(du.split(',')[1]),arr=new Uint8Array(bin.length),i;
+    for(i=0;i<bin.length;i++)arr[i]=bin.charCodeAt(i);
+    cb(new Blob([arr],{type:'image/png'}),null);
+  }catch(e2){cb(null,'No se pudo armar la imagen');}
+}
+function puedeCompartirArchivo(f){
+  try{return !!(f&&navigator.share&&navigator.canShare&&navigator.canShare({files:[f]}));}catch(e){return false;}
+}
+// Comparte con la hoja de iOS/Android. Si el navegador ya no considera el toque "reciente" (la generación
+// tarda), share falla con NotAllowedError: se ofrece un botón para compartir con un toque nuevo.
+function compartirArchivo(f,titulo,alFallar){
+  navigator.share({files:[f],title:titulo}).catch(function(e){
+    var nm=e&&e.name;
+    if(nm==='AbortError')return; // la persona cerró la hoja
+    if(nm==='NotAllowedError'){
+      showToastAction('✅ '+f.name+' listo','📤 Compartir',function(){
+        navigator.share({files:[f],title:titulo}).catch(function(e2){if(!(e2&&e2.name==='AbortError')){console.error('[certificado · share]',e2);alFallar();}});
+      },15000);
+      return;
+    }
+    console.error('[certificado · share]',e);alFallar();
+  });
+}
+function descargarBlob(blob,nombre){
+  var u=URL.createObjectURL(blob),a=document.createElement('a');
+  a.href=u;a.download=nombre;a.rel='noopener';a.style.display='none';
+  document.body.appendChild(a);a.click();
+  setTimeout(function(){if(a.parentNode)a.parentNode.removeChild(a);URL.revokeObjectURL(u);},4000);
+}
+// tipo: 'pdf' | 'png' | 'print' (print = PDF por la hoja de compartir, desde ahí se imprime).
+// btns: botones a desactivar; btn: el tocado (muestra "Generando…").
+function exportarRegaloCert(l,cert,preview,tipo,btn,btns){
+  if(btn&&btn.disabled)return;
+  var txts=[],i;
+  for(i=0;i<btns.length;i++){txts.push(btns[i].textContent);btns[i].disabled=true;btns[i].style.opacity='.6';}
+  if(btn)btn.textContent='⏳ Generando…';
+  function fin(){for(var j=0;j<btns.length;j++){btns[j].disabled=false;btns[j].style.opacity='';btns[j].textContent=txts[j];}}
+  var base=regaloArchivoBase(l,preview),titulo='Certificado de regalo';
+  regaloCertCanvas(cert,preview,function(canvas,err){
+    if(!canvas){fin();showToast('⚠️ '+err);return;}
+    if(tipo==='png'){
+      regaloCertPngBlob(canvas,function(blob,err2){
+        fin();
+        var du=null;
+        function verImg(){if(!du)du=canvas.toDataURL('image/png');showImageViewer(du,{instr:'📲 Mantén presionada la imagen → "Guardar en Fotos" o compártela por WhatsApp',uso:preview?'imagen':'regalo_imagen'});}
+        if(!blob){verImg();return;}
+        var f=null;try{f=new File([blob],base+'.png',{type:'image/png'});}catch(e){}
+        if(puedeCompartirArchivo(f)){if(!preview)registrarUso('regalo_imagen');compartirArchivo(f,titulo,verImg);}
+        else verImg();
+      });
+      return;
+    }
+    regaloCertPdfBlob(canvas,function(blob,err3){
+      fin();
+      if(!blob){showToast('⚠️ '+err3);return;}
+      var nombre=base+'.pdf',f=null;try{f=new File([blob],nombre,{type:'application/pdf'});}catch(e){}
+      if(!preview)registrarUso(tipo==='print'?'regalo_imprimir':'regalo_pdf');
+      if(puedeCompartirArchivo(f))compartirArchivo(f,titulo,function(){descargarBlob(blob,nombre);});
+      else{descargarBlob(blob,nombre);showToast('📄 '+nombre+' descargado');}
+    });
+  });
+}
 function showRegaloCertificado(lid,opts){
   var l=findLoanById(lid);if(!esRegalo(l))return;
   showRegaloCertModal(l,opts||{});
@@ -7144,8 +7289,16 @@ function showRegaloCertModal(l,opts){
   var cert=buildRegaloCertEl(l,{preview:!!opts.preview,sinCorreo:opts.sinCorreo});
   var wrap=D('rg-prev',null,null);wrap.appendChild(cert);m.appendChild(wrap);
   var row=D(null,{display:'flex',gap:'6px',flexWrap:'wrap',margin:'12px 0 8px'},null);
-  row.appendChild(BTN('ba','🖨️ Imprimir',function(){imprimirRegaloCert(cert);},{flex:'1'}));
-  row.appendChild(BTN('bb','📄 Guardar PDF',function(){showToast('En el diálogo elige “Guardar como PDF”');imprimirRegaloCert(cert);},{flex:'1'}));
+  var pv=!!opts.preview,expBtns=[];
+  var bImp=BTN('ba','🖨️ Imprimir',function(){
+    if(bImp.disabled)return;
+    if(esIOSStandalone())exportarRegaloCert(l,cert,pv,'print',bImp,expBtns); // iPhone (ícono de inicio): print() no hace nada
+    else imprimirRegaloCert(cert);
+  },{flex:'1'});
+  var bPdf=BTN('bb','📄 Guardar PDF',function(){exportarRegaloCert(l,cert,pv,'pdf',bPdf,expBtns);},{flex:'1'});
+  var bImg=BTN('bb','🖼 Imagen',function(){exportarRegaloCert(l,cert,pv,'png',bImg,expBtns);},{flex:'1'});
+  expBtns.push(bImp,bPdf,bImg);
+  row.appendChild(bImp);row.appendChild(bPdf);row.appendChild(bImg);
   m.appendChild(row);
   if(opts.preview){
     m.appendChild(BTN('ba','← Volver al regalo',function(){opts.onBack();},{width:'100%'}));
