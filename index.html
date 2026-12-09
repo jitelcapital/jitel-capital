@@ -365,6 +365,57 @@ function paidMth(l){
 // (préstamos antiguos). Fuente única — isCollectable(l) es el atajo para el mes actual.
 function isCollectableFor(l,mk){return !(l.mes_comienzo&&l.mes_comienzo>=mk);}
 function isCollectable(l){return isCollectableFor(l,CURR_MK);}
+// ── Cuotas de un préstamo cerrado por traspaso o regalo ──
+// Cerrar a mitad de mes no quita la cuota de ese mes al dueño original: la continuación empieza a
+// cobrar el mes siguiente a su mes_comienzo. Rango de cuotas que siguen siendo del original:
+// desde el mes de fecha_cierre hasta el mes de cierre (traspaso) o hasta su mes_fin (regalo de
+// préstamo existente: mes_fin = mes de inicio del regalo, que puede ser posterior al cierre).
+function rangoCuotasCierre(l){
+  if(!l||l.status!=='paid'||(l.cierre_tipo!=='traspaso'&&l.cierre_tipo!=='regalo'))return null;
+  var desde=mkFromFecha(l.fecha_cierre);if(!desde)return null;
+  var hasta=desde;
+  if(l.cierre_tipo==='regalo'){var fin=loanEndMk(l);if(fin&&fin>hasta)hasta=fin;}
+  return {desde:desde,hasta:hasta};
+}
+// true si la cuota de 'mk' sigue siendo del préstamo cerrado: dentro del rango, cobrable (ya había
+// empezado), no después de su vencimiento y sin una continuación que ya cobre ese mes (no duplicar).
+function cuotaCierrePendienteEn(l,mk){
+  var r=rangoCuotasCierre(l);
+  if(!r||!mk||mk<r.desde||mk>r.hasta||!isCollectableFor(l,mk))return false;
+  var fin=loanEndMk(l);if(fin&&mk>fin)return false;
+  for(var i=0;i<ST.loans.length;i++){var x=ST.loans[i];if(x.continuacion_de===l.id&&isCollectableFor(x,mk))return false;}
+  return true;
+}
+// Etiqueta para Cobros: "Última cuota · antes del regalo" / "… antes del traspaso" (null si no aplica).
+function cuotaCierreLbl(l,mk){
+  if(!cuotaCierrePendienteEn(l,mk))return null;
+  var r=rangoCuotasCierre(l),q=l.cierre_tipo==='regalo'?'regalo':'traspaso';
+  return (mk===r.hasta?'Última cuota':'Cuota')+' · antes del '+q;
+}
+// Préstamos ya cerrados así cuyo mes de cierre ya se archivó SIN arrastrar esa cuota (cierres hechos
+// antes de este arreglo): se agrega la cuota arrastrada que faltó. Solo cuotas sin pago del cliente
+// (con pago y sin arrastre, el cierre de mes ya la dio por resuelta) y desde GIROS_DESDE. Idempotente;
+// necesita los giros cargados (pagado_socio sale del giro vigente que la cubra, p.ej. un adelanto).
+function repararCuotasCierre(){
+  if(!ST||!ST.loans)return 0;
+  var n=0;
+  var nl=ST.loans.map(function(l){
+    var r=rangoCuotasCierre(l);if(!r)return l;
+    var add=[],mk=r.desde;
+    while(mk<=r.hasta){
+      if(mk>=GIROS_DESDE&&periodoArchivado(mk)&&!cuotaArrastrada(l,mk)&&cuotaCierrePendienteEn(l,mk)&&!hasPagoForPeriodo(l,mk))
+        add.push({id:GID(),periodo:mk,recibido:false,pagado_socio:!!giroDeCuota(l.id,mk)});
+      mk=nextMk(mk);
+    }
+    if(!add.length)return l;
+    var c={},k;for(k in l)c[k]=l[k];
+    c.cuotas_pendientes=(l.cuotas_pendientes||[]).concat(add);
+    n+=add.length;
+    return c;
+  });
+  if(n){ST.loans=nl;saveST();console.info('[cuotas de cierre] '+n+' cuota(s) recuperada(s)');}
+  return n;
+}
 function findLoanById(id){var i;for(i=0;i<ST.loans.length;i++){if(ST.loans[i].id===id)return ST.loans[i];}return null;}
 // ── Cierre de préstamo: cálculo de meses activo / intereses de socio (mismo criterio que socio.html) ──
 // Meses transcurridos entre 'YYYY-MM' y 'YYYY-MM', inclusive.
@@ -1766,7 +1817,7 @@ function loansPendientesParaCierre(mk){
   var out=[],i;
   for(i=0;i<ST.loans.length;i++){
     var l=ST.loans[i];
-    if(l.status!=='active'||!isCollectableFor(l,mk))continue;
+    if(!(l.status==='active'||cuotaCierrePendienteEn(l,mk))||!isCollectableFor(l,mk))continue; // + última cuota de un traspaso/regalo
     var tienePago=hasPagoForPeriodo(l,mk);
     var girado=estadoCuotaCierre(l,mk).pagado_socio||isJulianLoan(l)||!cuotaGeneraInteresSocio(l,mk); // sin interés para el socio → nada que girar
     if(!tienePago||!girado)out.push({loan:l,tienePago:tienePago,girado:girado});
@@ -1950,7 +2001,12 @@ function showReset(){
               c.recibido=c.pagos.some(function(p){return pagoPeriodo(p)===ciclo;});
               c.pagado_socio=!!giroDeCuota(c.id,ciclo);
             }
-            // paid loans: keep pagos untouched so history is preserved
+            // paid loans: keep pagos untouched so history is preserved. Si al cerrado por regalo aún le
+            // queda la cuota del ciclo que sigue (mes de inicio del regalo posterior), sus flags pasan a ese ciclo.
+            else if(cuotaCierrePendienteEn(ST.loans[j],ciclo)){
+              c.recibido=(c.pagos||[]).some(function(p){return pagoPeriodo(p)===ciclo;});
+              c.pagado_socio=!!giroDeCuota(c.id,ciclo);
+            }
             nl.push(c);
           }
           ST.loans=nl;saveST();closeModal();renderApp();
@@ -2432,7 +2488,7 @@ function cuotasAdelantables(socio){
     if(l.socio!==socio)continue;
     var pers=[],vistos={},cps=l.cuotas_pendientes||[];
     for(j=0;j<cps.length;j++){vistos[cps[j].periodo]=true;if(!cps[j].pagado_socio)pers.push(cps[j].periodo);}
-    if(l.status==='active'&&!vistos[CURR_MK]&&!l.pagado_socio)pers.push(CURR_MK);
+    if((l.status==='active'||cuotaCierrePendienteEn(l,CURR_MK))&&!vistos[CURR_MK]&&!l.pagado_socio)pers.push(CURR_MK);
     for(j=0;j<pers.length;j++){
       if(!cuotaGirable(l,pers[j])||hasPagoForPeriodo(l,pers[j]))continue;
       out.push({loan:l,periodo:pers[j],monto:Math.round(ISc(l)),adelanto:true});
@@ -2902,7 +2958,7 @@ function showGiroDetail(g){
 // giros de intereses vigentes. Los giros de capital se listan en el mes de su fecha.
 function cuotaExisteEn(l,mk){
   if(!cuotaGirable(l,mk))return false;
-  if(l.status==='active')return true;
+  if(l.status==='active'||cuotaCierrePendienteEn(l,mk))return true;
   var closeMk=mkFromFecha(l.fecha_cierre)||loanEndMk(l);
   if(!closeMk)return hasPagoForPeriodo(l,mk);
   return mk<closeMk||(mk===closeMk&&hasPagoForPeriodo(l,mk));
@@ -3484,7 +3540,8 @@ function vCobros(){
     if(l0.status==='active'){
       if(!isCollectable(l0)){nuevos.push(l0);continue;}
       active.push(l0);
-    }else if(l0.status==='paid'&&paidMth(l0)){
+    }else if(l0.status==='paid'&&(paidMth(l0)||cuotaCierrePendienteEn(l0,CURR_MK))){
+      // (o cerrado por traspaso/regalo con su cuota de este mes aún suya: "Última cuota · antes del…")
       // Cerrado, pero ya tenía un pago de este mes antes de cerrarse: sigue contando en los
       // totales/día de este mes (Total mes, Cobrado, Mi cuenta) — cerrar no debe "des-cobrar" el mes.
       active.push(l0);
@@ -3757,6 +3814,7 @@ function vCobros(){
               var ln3=D(null,{fontSize:'10px',color:IS(ln)>0?'var(--red)':'var(--grn)'},null);
               ln3.textContent=IS(ln)>0?'→ socio: '+COP(ISc(ln)):'→ ganancia directa';
               zInfo.appendChild(ln1);zInfo.appendChild(ln2);zInfo.appendChild(lnCap);zInfo.appendChild(ln3);
+              var ccP=cuotaCierreLbl(ln,CURR_MK);if(ccP){var ccPe=D(null,{fontSize:'10px',color:'var(--acc)',fontWeight:'700',marginTop:'2px'},null);ccPe.textContent='🔚 '+ccP;zInfo.appendChild(ccPe);}
               // Zone 2: action (right, fixed width)
               var zAction=D(null,{display:'flex',flexDirection:'column',alignItems:'flex-end',justifyContent:'center',gap:'6px',flexShrink:'0',minWidth:'95px'},null);
               var lamt=D('mn',{fontWeight:'700',color:'var(--acc)',fontSize:'15px',lineHeight:'1'},null);lamt.textContent=COP(IMc(ln));
@@ -3822,6 +3880,7 @@ function vCobros(){
               var dl2=D(null,{fontSize:'11px',color:'var(--mut)',marginBottom:'2px'},null);dl2.textContent=ln.responsable;
               var dCap=D(null,{fontSize:'11px',color:'var(--blu)',fontFamily:'Courier New,monospace'},null);dCap.textContent='Capital: '+COP(montoCOP(ln))+(isUSD(ln)?' · '+USD(ln.monto):'');
               dInfo.appendChild(dl1);dInfo.appendChild(dl2);dInfo.appendChild(dCap);
+              var ccD=cuotaCierreLbl(ln,CURR_MK);if(ccD){var ccDe=D(null,{fontSize:'10px',color:'var(--acc)',fontWeight:'700',marginTop:'2px'},null);ccDe.textContent='🔚 '+ccD;dInfo.appendChild(ccDe);}
               var dAct=D(null,{textAlign:'right',display:'flex',alignItems:'center',flexShrink:'0'},null);
               var da2=S('mn',{color:needsGiro?'var(--txt)':'var(--st-ok)',fontWeight:'700',fontSize:'14px'},null);da2.textContent=COP(IMc(ln));
               dAct.appendChild(da2);
@@ -4004,7 +4063,7 @@ function vEvolucion(){
 // ── VIEW: DASHBOARD ──
 function vDashboard(){
   var active=[],i;for(i=0;i<ST.loans.length;i++){if(ST.loans[i].status==='active')active.push(ST.loans[i]);}
-  var totCap=0,totP=0,totSoc=0,mora=0,myPaidR=0,myPendingR=0;
+  var totCap=0,totP=0,totPcc=0,totSoc=0,mora=0,myPaidR=0,myPendingR=0;
   for(i=0;i<active.length;i++){
     totCap+=montoCOP(active[i]);
     totSoc+=ISc(active[i]);
@@ -4013,6 +4072,14 @@ function vDashboard(){
     totP+=IPc(active[i]);
     if(!paidMth(active[i])&&active[i].dia<TODAY_DIA)mora++;
     if(paidMth(active[i]))myPaidR+=IPc(active[i]);else myPendingR+=IPc(active[i]);
+  }
+  // Cerrados por traspaso/regalo cuya cuota de este mes sigue siendo suya: cuentan en ganancia del
+  // mes, Mi cobrado/Mi pendiente y mora (no en capital ni préstamos activos).
+  for(i=0;i<ST.loans.length;i++){
+    var lcc=ST.loans[i];if(!cuotaCierrePendienteEn(lcc,CURR_MK))continue;
+    totPcc+=IPc(lcc); // aparte: el margen ponderado (totP/totCap) es solo de activos
+    if(!paidMth(lcc)&&lcc.dia<TODAY_DIA)mora++;
+    if(paidMth(lcc))myPaidR+=IPc(lcc);else myPendingR+=IPc(lcc);
   }
   // Margen neto ponderado = Σ(monto_i × int_propio_i) / Σ(monto_i)
   // This IS a weighted average by capital — same as totP/totCap. Explicit here for clarity.
@@ -4038,7 +4105,7 @@ function vDashboard(){
     return k;
   }
   var kg1=D('g2',{marginBottom:'10px'},null);
-  kg1.appendChild(bigKpi('Ganancia mes',COP(totP),'var(--grn)','Interés propio neto','📈'));
+  kg1.appendChild(bigKpi('Ganancia mes',COP(totP+totPcc),'var(--grn)','Interés propio neto','📈'));
   kg1.appendChild(bigKpi('Préstamos activos',String(active.length),'var(--blu)','Cartera vigente','📋'));
   w.appendChild(kg1);
   var kgMiCuenta=D('g2',{marginBottom:'10px'},null);
@@ -7734,7 +7801,12 @@ function startApp(){
   }
   renderApp();
 }
-function bootData(){loadSociosMap();loadGiros(function(){if(APP_STARTED)renderApp();});loadComprobantesIdx(function(){if(APP_STARTED&&curTab==='socios')renderApp();});loadSTAsync(function(){startApp();});}
+function bootData(){
+  // repararCuotasCierre necesita préstamos Y giros cargados (corre una vez, cuando llegan los dos).
+  var giOk=false,stOk=false,rep=false;
+  function reparar(){if(giOk&&stOk&&!rep){rep=true;try{if(repararCuotasCierre()&&APP_STARTED)renderApp();}catch(e){console.error('[cuotas de cierre]',e);}}}
+  loadSociosMap();loadGiros(function(){giOk=true;reparar();if(APP_STARTED)renderApp();});loadComprobantesIdx(function(){if(APP_STARTED&&curTab==='socios')renderApp();});loadSTAsync(function(){stOk=true;reparar();startApp();});
+}
 
 // ── BOOT ──
 document.getElementById('btn-new').addEventListener('click',showNewLoan);
@@ -7764,6 +7836,7 @@ function bootLegacyLocal(){
   }catch(e){try{localStorage.removeItem(LSK);}catch(le){}ST={loans:[],archives:{},snapshots:{}};}
   loadGirosLocal();
   syncInd('local');
+  try{repararCuotasCierre();}catch(e){console.error('[cuotas de cierre]',e);}
   startApp();
 }
 
