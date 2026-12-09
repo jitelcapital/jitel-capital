@@ -807,7 +807,7 @@ input[type=email]:focus,input[type=password]:focus{border-color:var(--acc)}
   // ── WhatsApp: mismo criterio que openWhatsApp de index.html (nunca window.open/_blank en móvil) ──
   // iPhone/iPad: solo whatsapp://; Android: whatsapp:// + respaldo wa.me a los 1,5 s si la página
   // sigue visible; computador: web.whatsapp.com en pestaña nueva.
-  var WA_JULIAN=''; // número de Julian con indicativo, solo dígitos (ej. '573001234567'). Vacío: WhatsApp abre con el texto y el socio elige el contacto
+  var WA_JULIAN='573209403776'; // WhatsApp de Julian (indicativo + número, solo dígitos). Mismo valor que WA_JULIAN de index.html
   var WA_FALLBACK_MS=1500;
   function esIOS(){var ua=navigator.userAgent||'';return /iPhone|iPad|iPod/i.test(ua)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);}
   function esAndroid(){return /Android/i.test(navigator.userAgent||'');}
