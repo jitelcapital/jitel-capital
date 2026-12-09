@@ -163,6 +163,10 @@ input[type=email]:focus,input[type=password]:focus{border-color:var(--acc)}
   function esRegalo(l){return !!(l&&l.regalo&&typeof l.regalo==='object');}
   function esRegaloIntereses(l){return esRegalo(l)&&l.regalo.tipo==='intereses';}
   function nombreBonito(s){return (s||'').trim().split(/\s+/).map(function(w){return w?w.charAt(0).toUpperCase()+w.slice(1).toLowerCase():w;}).join(' ');}
+  // Préstamo que el socio entregó como regalo (cierre_tipo 'regalo'): sin devolución de capital.
+  // Es la única forma de cierre que el socio ve distinta de "✅ Finalizado" (nunca traspaso).
+  function esRegaloEntregado(l){return !!(l&&l.cierre_tipo==='regalo');}
+  function regaloEntregadoTxt(l){var re=l.regalo_entregado||{};return '🎁 Entregado como regalo'+(re.beneficiario?' a '+re.beneficiario:'');}
   function regaloOcasionTxt(r){
     if(r.ocasion==='otro')return ((r.ocasion_emoji||'').trim()||'🎁')+' '+((r.ocasion_otro||'').trim()||'Ocasión especial');
     var o=REGALO_OC[r.ocasion];return o?o[0]+' '+o[1]:'🎁';
@@ -727,6 +731,9 @@ input[type=email]:focus,input[type=password]:focus{border-color:var(--acc)}
       }
     }
     G.appendChild(c4);
+
+    // ── ¿Sabías que puedes regalar tu préstamo? → WhatsApp a Julian (acción click_regalar) ──
+    G.appendChild(regalarCard());
     } // fin vista con préstamos activos (soloHistorial)
 
     // ── MIS GIROS — mes a mes: generado, girado y pendiente, y la lista de giros. ──
@@ -750,7 +757,11 @@ input[type=email]:focus,input[type=password]:focus{border-color:var(--acc)}
           capWrap.appendChild(el('div',null,{fontSize:'11px',color:'var(--mut)'},esRegaloIntereses(cl)?'Capital de referencia':'Capital'));
           capWrap.appendChild(dualMoneyEl(cl,cl.monto,{fontSize:'13px',fontWeight:'700'}));
           top.appendChild(capWrap);
-          var tag=el('div',null,{fontSize:'10px',fontWeight:'700',padding:'3px 9px',borderRadius:'20px',background:'var(--c-suc-bg)',color:'var(--grn)',border:'1px solid var(--c-suc-bor)',whiteSpace:'nowrap',flexShrink:'0'},'✅ Finalizado'); // el socio nunca ve cómo se cerró (finalizado o de otra forma)
+          // El socio nunca ve cómo se cerró (finalizado o traspaso), salvo si lo entregó como regalo.
+          var rgE=esRegaloEntregado(cl);
+          var tag=rgE
+            ?el('div',null,{fontSize:'10px',fontWeight:'700',padding:'3px 9px',borderRadius:'12px',background:'rgba(233,160,32,.10)',color:'var(--acc)',border:'1px solid var(--acc)',flexShrink:'1',maxWidth:'62%',textAlign:'right',lineHeight:'1.35',wordBreak:'break-word'},regaloEntregadoTxt(cl))
+            :el('div',null,{fontSize:'10px',fontWeight:'700',padding:'3px 9px',borderRadius:'20px',background:'var(--c-suc-bg)',color:'var(--grn)',border:'1px solid var(--c-suc-bor)',whiteSpace:'nowrap',flexShrink:'0'},'✅ Finalizado');
           top.appendChild(tag);
           if(esRegalo(cl))row.appendChild(regaloEl(cl,true));
           row.appendChild(top);
@@ -761,6 +772,10 @@ input[type=email]:focus,input[type=password]:focus{border-color:var(--acc)}
           intRow.appendChild(el('span',null,{fontWeight:'700',color:'var(--grn)'},'Intereses recibidos: '));
           intRow.appendChild(dualMoneyEl(cl,totIntNative,{fontSize:'12px',fontWeight:'700',color:'var(--grn)'}));
           row.appendChild(intRow);
+          if(rgE){
+            var reCap=(cl.regalo_entregado||{}).capital_regresa_a;
+            row.appendChild(el('div',null,{fontSize:'11px',color:'var(--acc)',marginTop:'4px'},reCap?'Regalaste solo los intereses: el capital regresa a '+nombreBonito(reCap)+' al finalizar.':'El capital hace parte del regalo (no se devuelve).'));
+          }
           c5.appendChild(row);
         })(closedLoans[ci2],ci2);
       }
@@ -787,6 +802,41 @@ input[type=email]:focus,input[type=password]:focus{border-color:var(--acc)}
     ft.appendChild(ftCambiar);
     ft.appendChild(el('div',null,{marginTop:'10px',fontSize:'10px',opacity:'.8'},'Registramos tus visitas para mejorar la plataforma.'));
     G.appendChild(ft);
+  }
+
+  // ── WhatsApp: mismo criterio que openWhatsApp de index.html (nunca window.open/_blank en móvil) ──
+  // iPhone/iPad: solo whatsapp://; Android: whatsapp:// + respaldo wa.me a los 1,5 s si la página
+  // sigue visible; computador: web.whatsapp.com en pestaña nueva.
+  var WA_JULIAN=''; // número de Julian con indicativo, solo dígitos (ej. '573001234567'). Vacío: WhatsApp abre con el texto y el socio elige el contacto
+  var WA_FALLBACK_MS=1500;
+  function esIOS(){var ua=navigator.userAgent||'';return /iPhone|iPad|iPod/i.test(ua)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);}
+  function esAndroid(){return /Android/i.test(navigator.userAgent||'');}
+  function openWhatsApp(texto,telefono){
+    var t=encodeURIComponent(texto||''),tel=String(telefono||'').replace(/\D/g,'');
+    var app='whatsapp://send?text='+t+(tel?'&phone='+tel:'');
+    if(esIOS()){location.href=app;return;}
+    if(!esAndroid()){window.open('https://web.whatsapp.com/send?text='+t+(tel?'&phone='+tel:''),'_blank');return;}
+    var salio=false;
+    function marcar(){if(document.hidden)salio=true;}
+    function salida(){salio=true;}
+    document.addEventListener('visibilitychange',marcar);window.addEventListener('pagehide',salida);
+    setTimeout(function(){
+      document.removeEventListener('visibilitychange',marcar);window.removeEventListener('pagehide',salida);
+      if(!salio&&!document.hidden)location.href='https://wa.me/'+tel+'?text='+t;
+    },WA_FALLBACK_MS);
+    location.href=app;
+  }
+  function regalarCard(){
+    var card=el('div','card',{border:'1px solid var(--acc)',background:'linear-gradient(135deg,rgba(233,160,32,.10) 0%,var(--card) 70%)'},null);
+    card.appendChild(el('div','sec-title',null,'🎁 ¿Sabías que puedes regalar tu préstamo?'));
+    card.appendChild(el('div',null,{fontSize:'13px',lineHeight:'1.5',marginBottom:'10px'},'Para una boda, un cumpleaños, un grado o un bautizo: uno de tus préstamos puede ser el regalo, con su certificado para entregar.'));
+    var b=btnEl('ba','📲 Escríbeme por WhatsApp',function(){
+      usoAccion('click_regalar');
+      openWhatsApp('Hola Julian, quiero regalar un préstamo 🎁',WA_JULIAN);
+    });
+    b.style.width='100%';b.setAttribute('data-regalar','1');
+    card.appendChild(b);
+    return card;
   }
 
   // ── Uso del portal (uso_socios/{uid}) ──
@@ -972,6 +1022,7 @@ input[type=email]:focus,input[type=password]:focus{border-color:var(--acc)}
           var lf=el('div',null,{minWidth:'0'},null);
           lf.appendChild(el('div',null,{fontWeight:'600'},'Día '+(l.dia||'?')));
           lf.appendChild(el('div',null,{fontSize:'11px',color:'var(--mut)'},cerr?(l.fecha_cierre?('Cerrado el '+(l.fecha_cierre+'').slice(0,10)):('Cerrado en '+mesLargo(mesCierre(l)))):fmtPeriodo(l)));
+          if(cerr&&esRegaloEntregado(l))lf.appendChild(el('div',null,{fontSize:'11px',color:'var(--acc)'},regaloEntregadoTxt(l)));
           r.appendChild(lf);
           if(esRegaloIntereses(l)){ // sin +/−: su capital no entra ni sale del socio
             var rgR=el('div',null,{flexShrink:'0',textAlign:'right'},null);

@@ -1095,12 +1095,12 @@ function showCloseLoanModal(lid){
 function showCloseMessagesModal(loan){
   var pv={};var cur=null;
   var fechaCierre=loan.fecha_cierre||isoToday();
-  var esTraspaso=loan.cierre_tipo==='traspaso';
+  var esTraspaso=loan.cierre_tipo==='traspaso',esRgE=esRegaloEntregado(loan);
   function render(){
     var m=D('modal',null,null);
     var hdr=D(null,{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:'14px'},null);
     var h2=document.createElement('h2');h2.style.cssText='color:#2dd87a;font-size:17px';
-    h2.textContent=esTraspaso?'✅ Liquidado por traspaso':'✅ Préstamo finalizado';
+    h2.textContent=esRgE?'🎁 Entregado como regalo':esTraspaso?'✅ Liquidado por traspaso':'✅ Préstamo finalizado';
     hdr.appendChild(h2);hdr.appendChild(BTN('bh','✕',closeModal,null));m.appendChild(hdr);
     function msgBox(title,msg,key){
       var box=D(null,{background:'var(--c2)',borderRadius:'10px',padding:'12px',marginBottom:'12px'},null);
@@ -1112,7 +1112,9 @@ function showCloseMessagesModal(loan){
       if(pv[key]){var pvb=D('pvb',null,null);pvb.textContent=msg;box.appendChild(pvb);}
       return box;
     }
-    if(esTraspaso){
+    if(esRgE){ // quien regala: sin devolución de capital; al cliente nada le cambia
+      if(!isJulianLoan(loan))m.appendChild(msgBox('Mensaje al socio (🎁 quien regala)',waRegaloEntregadoSocioMsg(loan,fechaCierre),'socio'));
+    }else if(esTraspaso){
       if(!isJulianLoan(loan))m.appendChild(msgBox('Mensaje al socio',waTraspasoSocioMsg(loan,fechaCierre),'socio'));
     }else{
       m.appendChild(msgBox('Mensaje al cliente',waFinalizadoClienteMsg(loan,fechaCierre),'cliente'));
@@ -1222,6 +1224,15 @@ function showLoanDetail(lid){
       var rgs=D(null,{color:'var(--mut)'},null);rgs.textContent='Para '+(loan.regalo.beneficiario||'—')+' · '+(loan.regalo.tipo==='intereses'?'solo intereses (el capital regresa a '+nombreBonito(loan.regalo.de)+')':'regalo completo')+(loan.regalo.capital_regresa_a?' · capital regresó a '+nombreBonito(loan.regalo.capital_regresa_a)+' el '+loan.regalo.capital_regresa_fecha:'');rgb.appendChild(rgs);
       rgb.appendChild(BTN('bh','🎁 Ver certificado',function(){showRegaloCertificado(loan.id);},{width:'100%',marginTop:'6px',fontSize:'12px',minHeight:'34px'}));
       m.appendChild(rgb);
+    }
+    // Préstamo que se entregó como regalo (cierre_tipo 'regalo'): a quién y quién lo sigue (solo admin)
+    if(esRegaloEntregado(loan)){
+      var rge=D(null,{background:'var(--c2)',border:'1px solid var(--acc)',borderRadius:'8px',padding:'8px 10px',marginBottom:'10px',fontSize:'12px',lineHeight:'1.5'},null);
+      var rgeT=D(null,{fontWeight:'700',color:'var(--acc)'},null);rgeT.textContent=regaloEntregadoTxt(loan)+' · '+(loan.fecha_cierre||'');rge.appendChild(rgeT);
+      var sigue=ST.loans.filter(function(x){return x.continuacion_de===loan.id;})[0];
+      var rgeS=D(null,{color:'var(--mut)'},null);rgeS.textContent=(sigue?'Sigue con '+sigue.socio+' desde '+mesAñoCap(sigue.mes_comienzo)+' · ':'')+(loan.regalo_entregado&&loan.regalo_entregado.capital_regresa_a?'solo intereses; el capital regresa a '+nombreBonito(loan.regalo_entregado.capital_regresa_a):'sin devolución de capital');rge.appendChild(rgeS);
+      if(sigue&&esRegalo(sigue))rge.appendChild(BTN('bh','🎁 Ver certificado',function(){showRegaloCertificado(sigue.id);},{width:'100%',marginTop:'6px',fontSize:'12px',minHeight:'34px'}));
+      m.appendChild(rge);
     }
     // Julian note
     if(isJulianLoan(loan)){
@@ -4416,13 +4427,14 @@ function vSocios(){
                 var cfTop=D(null,{display:'flex',justifyContent:'space-between',alignItems:'center',gap:'8px'},null);
                 var cfCap=D('mn',{fontWeight:'700',fontSize:'13px'},null);cfCap.textContent=(esRegalo(cl)?'🎁 ':'')+COP(montoCOP(cl));
                 var cfTag=S(null,{fontSize:'10px',fontWeight:'700',padding:'2px 8px',borderRadius:'20px',background:'var(--c-suc-bg)',color:'var(--grn)',border:'1px solid var(--c-suc-bor)',whiteSpace:'nowrap',flexShrink:'0'},null);
-                cfTag.textContent=cl.cierre_tipo==='traspaso'?'✅ Liquidado en su totalidad':'✅ Finalizado';
+                cfTag.textContent=esRegaloEntregado(cl)?'🎁 Entregado como regalo':cl.cierre_tipo==='traspaso'?'✅ Liquidado en su totalidad':'✅ Finalizado';
                 cfTop.appendChild(cfCap);cfTop.appendChild(cfTag);
                 var cfSub=D(null,{fontSize:'11px',color:'var(--mut)',marginTop:'2px'},null);
                 cfSub.textContent=(cl.mes_comienzo?fmtMK(cl.mes_comienzo):'—')+' → '+(cl.mes_fin?cl.mes_fin.slice(0,3):'—')+' '+(cl.año||'')+' · '+mesesAct+' mes'+(mesesAct!==1?'es':'')+' activo'+(mesesAct!==1?'s':'');
                 var cfInt=D(null,{fontSize:'12px',color:'var(--grn)',marginTop:'2px',fontWeight:'700'},null);
                 cfInt.textContent='Intereses recibidos: '+COP(totInt);
                 cfRow.appendChild(cfTop);cfRow.appendChild(cfSub);cfRow.appendChild(cfInt);
+                if(esRegaloEntregado(cl)){var cfRe=D(null,{fontSize:'11px',color:'var(--acc)',marginTop:'2px'},null);cfRe.textContent=regaloEntregadoTxt(cl)+' · '+(cl.regalo_entregado&&cl.regalo_entregado.capital_regresa_a?'solo intereses; el capital regresa a '+nombreBonito(cl.regalo_entregado.capital_regresa_a):'sin devolución de capital');cfRow.appendChild(cfRe);}
                 if(esRegaloIntereses(cl)){var cfRg=D(null,{fontSize:'11px',color:'var(--acc)',marginTop:'2px'},null);cfRg.textContent='🎁 Regalo de intereses · el capital regresó a '+nombreBonito(cl.regalo.capital_regresa_a||cl.regalo.de);cfRow.appendChild(cfRg);}
                 var cfPagos=allPagosForLoan(cl);
                 var cfToggle=BTN('bh',(pagosOpen[cl.id]?'Ocultar':'👁 Ver pagos ('+cfPagos.length+')'),function(){pagosOpen[cl.id]=!pagosOpen[cl.id];rebuild();},{width:'100%',fontSize:'11px',padding:'5px 10px',marginTop:'6px'});
@@ -4753,7 +4765,7 @@ function showBackupModal(){
 // ── Tabla de métricas de uso (uso/{YYYY-MM}) del mes actual y el anterior ──
 var USO_LBL={tab_cobros:'Pestaña Cobros',tab_dashboard:'Pestaña Resumen',tab_loans:'Pestaña Préstamos',tab_socios:'Pestaña Socios',tab_clientes:'Pestaña Clientes',
   nuevo:'+ Nuevo (abrir)',nuevo_guardado:'+ Nuevo guardado',nuevo_guardado_continuacion:'+ Nuevo guardado (continuación)',nuevo_cancelado:'+ Nuevo cancelado sin guardar',
-  regalo_creado:'🎁 Regalo creado',socio_cambio_correo:'✉️ Correo de socio cambiado',
+  regalo_creado:'🎁 Regalo creado',regalo_existente:'🎁 Regalo de préstamo existente',socio_cambio_correo:'✉️ Correo de socio cambiado',
   simulador:'🧮 Simulador',nuevo_mes:'Nuevo mes (abrir)',nuevo_mes_confirmado:'Nuevo mes confirmado',
   backup_csv:'Backup CSV exportado',backup_drive:'Backup a Drive (manual)',backup_importar:'Backup importado',
   whatsapp:'WhatsApp',imagen:'Imagen para compartir',giro:'Giro registrado',giro_anulado:'Giro anulado',
@@ -6451,9 +6463,26 @@ function waRegaloInteresesCierreMsg(loan,fechaCierre){
   return '🎁 REGALO FINALIZADO\nHola '+nombreBonito(loan.socio)+' 👋\n\nEl regalo de '+nombreBonito(r.de||'JULIAN')+' ('+regaloOcasionTxt(r)+(r.beneficiario?' para '+r.beneficiario:'')+') terminó el '+fmtFechaLargaISO(fechaCierre)+'.\n📈 Total de intereses recibidos: '+COP(tot)+' ('+meses+' mes'+(meses!==1?'es':'')+')\nEl capital de referencia ('+COP(montoCOP(loan))+') regresó a '+nombreBonito(r.de||'JULIAN')+'.\n\n¡Que lo hayan disfrutado! 🙏';
 }
 
+// Cierre del préstamo que un socio entrega como regalo (cierre_tipo 'regalo'): sin devolución de
+// capital y sin hablar de traspaso; intereses recibidos hasta su último mes (mes_fin ajustado al regalo).
+function esRegaloEntregado(l){return !!(l&&l.cierre_tipo==='regalo');}
+function regaloEntregadoTxt(l){var re=l.regalo_entregado||{};return '🎁 Entregado como regalo'+(re.beneficiario?' a '+re.beneficiario:'');}
+function waRegaloEntregadoSocioMsg(loan,fechaCierre){
+  var re=loan.regalo_entregado||{},meses=loanMesesActivo(loan),tot=loanTotalInteresSocio(loan);
+  var lines=['🎁 PRÉSTAMO ENTREGADO COMO REGALO','Hola '+nombreBonito(loan.socio)+' 👋','',
+    'Tu préstamo de '+COP(montoCOP(loan))+' fue entregado como regalo'+(re.beneficiario?' a '+re.beneficiario:'')+' el '+fmtFechaLargaISO(fechaCierre)+'.',
+    '📈 Total de intereses recibidos: '+COP(tot)+' ('+meses+' mes'+(meses!==1?'es':'')+')'];
+  if(re.capital_regresa_a)lines.push('ℹ️ Se regalaron solo los intereses: el capital regresa a '+nombreBonito(re.capital_regresa_a)+' al finalizar.');
+  else lines.push('El capital hace parte del regalo, así que no se devuelve.');
+  lines.push('','¡Gracias por tu generosidad! 🙏');
+  return lines.join('\n');
+}
+
 // ── Asistente de 3 pasos ──
 function showRegalarPrestamo(){
-  var wz={titular:'',borrador:null,rg:null};
+  // modo: 'nuevo' | 'existente'. borradorNuevo: lo escrito en +Nuevo (paso 2 nuevo); borrador: el préstamo
+  // que llega al paso 3 (el nuevo o la continuación del existente). origenId/ex: existente elegido y su configuración.
+  var wz={titular:'',modo:'',borrador:null,borradorNuevo:null,origenId:'',ex:null,rg:null,deAuto:'JULIAN'};
   function sociosLista(){
     var seen={},out=[],k,i;
     function add(n){var u=(n||'').trim().toUpperCase();if(!u||u==='JULIAN'||seen[u])return;seen[u]=1;out.push(n.trim());}
@@ -6500,12 +6529,172 @@ function showRegalarPrestamo(){
     m.appendChild(BTN('bh','Cancelar',closeModal,{width:'100%'}));
     showModal(m);
   }
+  // Paso 2: ¿préstamo nuevo o uno que ya existe? (wz.modo 'nuevo' | 'existente')
   function paso2(){
-    showNewLoan({regalo:true,socio:wz.titular,borrador:wz.borrador,onNext:function(l){wz.borrador=l;paso3();}});
+    var m=D('modal',{maxWidth:'440px'},null);
+    var hdr=D(null,{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:'6px'},null);
+    var h2=document.createElement('h2');h2.style.cssText='color:var(--acc);font-size:17px';h2.textContent='🎁 Paso 2 de 3 · El préstamo';
+    hdr.appendChild(h2);hdr.appendChild(BTN('bh','✕',closeModal,null));m.appendChild(hdr);
+    var sub=D(null,{fontSize:'12px',color:'var(--mut)',marginBottom:'12px'},null);sub.textContent='Titular: '+wz.titular+'. ¿Qué préstamo se regala?';m.appendChild(sub);
+    function opt(val,label,desc){
+      var sel=wz.modo===val;
+      var box=D(null,{border:'1px solid '+(sel?'var(--acc)':'var(--bor)'),background:sel?'var(--c2)':'transparent',borderRadius:'10px',padding:'12px',marginBottom:'10px',cursor:'pointer'},null);
+      box.setAttribute('data-rg-modo',val);
+      box.addEventListener('click',function(){wz.modo=val;if(val==='nuevo')paso2Nuevo();else paso2Existente();});
+      var t=D(null,{fontWeight:'700',fontSize:'14px',color:sel?'var(--acc)':'var(--txt)'},null);t.textContent=(sel?'● ':'○ ')+label;
+      var d=D(null,{fontSize:'12px',color:'var(--mut)',marginTop:'4px',lineHeight:'1.45'},null);d.textContent=desc;
+      box.appendChild(t);box.appendChild(d);return box;
+    }
+    m.appendChild(opt('nuevo','Nuevo préstamo','Se registra ahora, a nombre de '+wz.titular+'.'));
+    m.appendChild(opt('existente','Un préstamo que ya existe','Uno activo de cualquier socio (también de JULIAN). El original se cierra y el crédito sigue a nombre de '+wz.titular+'; para el cliente nada cambia.'));
+    m.appendChild(BTN('bh','← Atrás',function(){paso1();},{width:'100%'}));
+    showModal(m);
+  }
+  function paso2Nuevo(){
+    wz.modo='nuevo';wz.origenId='';
+    showNewLoan({regalo:true,socio:wz.titular,borrador:wz.borradorNuevo,onNext:function(l){wz.borradorNuevo=l;wz.borrador=l;paso3();}});
+  }
+  // Candidatos: activos de cualquier socio (JULIAN incluido), menos los del titular y los que ya son regalo.
+  function existentesLista(){
+    var tu=(wz.titular||'').trim().toUpperCase();
+    return ST.loans.filter(function(x){return x.status==='active'&&!esRegalo(x)&&(x.socio||'').trim().toUpperCase()!==tu;})
+      .sort(function(a,b){var sa=(a.socio||''),sb=(b.socio||'');return sa!==sb?sa.localeCompare(sb):(a.dia-b.dia||montoCOP(a)-montoCOP(b));});
+  }
+  function paso2Existente(){
+    wz.modo='existente';
+    var q='';
+    var m=D('modal',{maxWidth:'460px'},null);
+    var hdr=D(null,{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:'6px'},null);
+    var h2=document.createElement('h2');h2.style.cssText='color:var(--acc);font-size:17px';h2.textContent='🎁 Paso 2 de 3 · Préstamo existente';
+    hdr.appendChild(h2);hdr.appendChild(BTN('bh','✕',closeModal,null));m.appendChild(hdr);
+    var sub=D(null,{fontSize:'12px',color:'var(--mut)',marginBottom:'10px',lineHeight:'1.5'},null);
+    sub.textContent='Elige el préstamo activo que pasa a '+wz.titular+'. No aparecen los que ya son suyos ni los que ya son regalo.';m.appendChild(sub);
+    var sIn=INP({type:'search',placeholder:'Buscar por socio, cliente, día o monto',css:{width:'100%',marginBottom:'8px'}});
+    sIn.setAttribute('autocomplete','off');
+    var list=D(null,{background:'var(--c2)',borderRadius:'10px',padding:'4px 8px',maxHeight:'46vh',overflowY:'auto',marginBottom:'10px'},null);
+    function pintar(){
+      list.innerHTML='';
+      var xs=existentesLista(),n=0,i,qq=q.trim().toLowerCase(),qd=qq.replace(/[.\s$]/g,'');
+      for(i=0;i<xs.length;i++){
+        var x=xs[i];
+        if(qq){
+          var hay=((x.socio||'')+' '+(x.responsable||'')+' día '+x.dia+' '+COP(montoCOP(x))).toLowerCase();
+          if(hay.indexOf(qq)<0&&!(/^\d+$/.test(qd)&&String(Math.round(montoCOP(x))).indexOf(qd)===0))continue;
+        }
+        (function(x){
+          var sel=wz.origenId===x.id;
+          var r=D(null,{padding:'10px 6px',borderBottom:'1px solid var(--bor)',cursor:'pointer',borderRadius:'8px',background:sel?'var(--c-paid-bg)':'transparent'},null);
+          r.setAttribute('data-rg-existente',x.id);
+          var a=D(null,{display:'flex',justifyContent:'space-between',gap:'8px',fontWeight:'700',fontSize:'13px'},null);
+          var a1=S(null,null,null);a1.textContent=(sel?'✓ ':'')+x.socio+' · Día '+x.dia;
+          var a2=S('mn',{flexShrink:'0'},null);a2.textContent=COP(montoCOP(x));
+          a.appendChild(a1);a.appendChild(a2);r.appendChild(a);
+          var b=D(null,{fontSize:'11px',color:'var(--mut)',marginTop:'2px'},null);
+          b.textContent=x.responsable+' · '+(x.mes_comienzo?fmtMK(x.mes_comienzo):'—')+' → '+fmtMesFinAño(x)+(isJulianLoan(x)?' · directo':'');
+          r.appendChild(b);
+          r.addEventListener('click',function(){if(wz.origenId!==x.id){wz.origenId=x.id;wz.ex=null;}paso2Config();});
+          list.appendChild(r);n++;
+        })(x);
+      }
+      if(n===0){var e=D(null,{fontSize:'12px',color:'var(--mut)',padding:'12px 4px'},null);e.textContent=xs.length?'Ningún préstamo coincide.':'No hay préstamos activos para regalar.';list.appendChild(e);}
+    }
+    sIn.addEventListener('input',function(e){q=e.target.value;pintar();});
+    m.appendChild(sIn);m.appendChild(list);pintar();
+    m.appendChild(BTN('bh','← Atrás',function(){paso2();},{width:'100%'}));
+    showModal(m);
+  }
+  // Configuración del existente: mes de inicio del regalo y, si el original es directo de JULIAN,
+  // cómo se reparte la tasa del cliente entre int_socio (titular) e int_propio (deben sumar lo mismo:
+  // la cuota del cliente no cambia). "Siguiente" arma la continuación SIN guardarla.
+  function paso2Config(){
+    var o=findLoanById(wz.origenId);
+    if(!o||o.status!=='active'||(o.socio||'').trim().toUpperCase()===(wz.titular||'').trim().toUpperCase()){showToast(o&&o.status==='active'?'Ese préstamo ya es de '+wz.titular:'Ese préstamo ya no está activo');wz.origenId='';paso2Existente();return;}
+    var directo=isJulianLoan(o),tasaCli=(o.int_socio||0)+(o.int_propio||0);
+    if(!wz.ex||wz.ex.id!==o.id)wz.ex={id:o.id,mc:CURR_MK,is:directo?0:(o.int_socio||0),ip:directo?tasaCli:(o.int_propio||0),ipManual:false};
+    var ex=wz.ex,err='',cur=null;
+    function pctTxt(v){return (Math.round(v*100000)/1000).toString().replace('.',',')+'%';}
+    function suma6(v){return Math.round(v*1e6);}
+    function render(){
+      var m=D('modal',{maxWidth:'460px'},null);
+      var hdr=D(null,{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:'6px'},null);
+      var h2=document.createElement('h2');h2.style.cssText='color:var(--acc);font-size:17px';h2.textContent='🎁 Paso 2 de 3 · Préstamo existente';
+      hdr.appendChild(h2);hdr.appendChild(BTN('bh','✕',closeModal,null));m.appendChild(hdr);
+      var ob=D(null,{background:'var(--c2)',borderRadius:'10px',padding:'10px 12px',marginBottom:'10px',fontSize:'12px',lineHeight:'1.6'},null);
+      var o1=D(null,{fontWeight:'700',fontSize:'13px'},null);o1.textContent=o.socio+' → '+wz.titular;ob.appendChild(o1);
+      var o2=D(null,{color:'var(--mut)'},null);o2.textContent=o.responsable+' · Día '+o.dia+' · '+COP(montoCOP(o))+' · '+(o.mes_comienzo?fmtMK(o.mes_comienzo):'—')+' → '+fmtMesFinAño(o);ob.appendChild(o2);
+      var o3=D(null,null,null);o3.textContent='Cuota del cliente: '+fmtDual(o,cobrarCliente(o))+' (no cambia)';ob.appendChild(o3);
+      m.appendChild(ob);
+      var mcIn=INP({type:'month',value:ex.mc});
+      var pc=D(null,{fontSize:'12px',color:'var(--acc)',fontWeight:'600',marginTop:'-6px',marginBottom:'4px'},null);
+      var pcx=D(null,{fontSize:'11px',color:'var(--mut)',marginBottom:'10px',lineHeight:'1.45'},null);
+      function upMc(){pc.textContent='📅 '+primerCobroTxt(o.dia,ex.mc)+' (para '+wz.titular+')';pcx.textContent=/^\d{4}-\d{2}$/.test(ex.mc||'')?'Hasta '+mesAñoCap(ex.mc)+' las cuotas son de '+o.socio+'; el original se cierra hoy como regalo, sin devolución de capital.':'';}
+      mcIn.addEventListener('input',function(e){ex.mc=e.target.value;upMc();});mcIn.addEventListener('change',function(e){ex.mc=e.target.value;upMc();});
+      m.appendChild(FLD('Mes de inicio del regalo',mcIn));upMc();m.appendChild(pc);m.appendChild(pcx);
+      if(directo){
+        var tl=D(null,{fontSize:'12px',marginBottom:'8px',lineHeight:'1.5'},null);
+        tl.textContent='Préstamo directo de JULIAN: reparte la tasa del cliente ('+pctTxt(tasaCli)+') entre el titular y tu parte.';m.appendChild(tl);
+        var isIn=INP({type:'number',value:String(ex.is),step:'0.005',min:'0'});isIn.setAttribute('data-rg-is','1');
+        var ipIn=INP({type:'number',value:String(ex.ip),step:'0.005',min:'0'});ipIn.setAttribute('data-rg-ip','1');
+        var sm=D(null,{fontSize:'12px',fontWeight:'600',marginTop:'-6px',marginBottom:'10px'},null);
+        function upSuma(){
+          var ok=suma6(ex.is+ex.ip)===suma6(tasaCli);
+          sm.textContent=(ok?'✓ ':'⚠️ ')+'Suman '+pctTxt(ex.is+ex.ip)+' de '+pctTxt(tasaCli)+' · titular '+COP(montoCOP(o)*ex.is)+'/mes · tú '+COP(montoCOP(o)*ex.ip)+'/mes';
+          sm.style.color=ok?'var(--grn)':'var(--red)';
+        }
+        isIn.addEventListener('input',function(e){
+          ex.is=parseFloat(e.target.value)||0;
+          if(!ex.ipManual){ex.ip=Math.max(0,Math.round((tasaCli-ex.is)*1e6)/1e6);ipIn.value=String(ex.ip);} // propone el resto
+          upSuma();
+        });
+        ipIn.addEventListener('input',function(e){ex.ip=parseFloat(e.target.value)||0;ex.ipManual=true;upSuma();});
+        m.appendChild(R2(FLD('Int. socio · '+wz.titular,isIn),FLD('Int. propio',ipIn)));upSuma();m.appendChild(sm);
+      }else{
+        var tk=D(null,{fontSize:'12px',color:'var(--mut)',marginBottom:'10px'},null);
+        tk.textContent='Tasas: se mantienen (socio '+pctTxt(o.int_socio||0)+' · propio '+pctTxt(o.int_propio||0)+').';m.appendChild(tk);
+      }
+      if(err){var er=D(null,{fontSize:'12px',color:'var(--red)',marginBottom:'8px'},null);er.textContent=err;m.appendChild(er);}
+      var brow=D(null,{display:'flex',gap:'8px'},null);
+      brow.appendChild(BTN('bh','← Atrás',function(){paso2Existente();},{flex:'1'}));
+      brow.appendChild(BTN('ba','Siguiente → Paso 3: el regalo',siguiente,{flex:'2'}));
+      m.appendChild(brow);
+      return m;
+    }
+    function refresh(){var nw=render();if(cur&&AM)replModal(cur,nw);else showModal(nw);cur=nw;}
+    function siguiente(){
+      var mc=ex.mc||'',endMk=loanEndMk(o);
+      err='';
+      if(!/^\d{4}-\d{2}$/.test(mc))err='Elige el mes de inicio del regalo.';
+      else if(o.mes_comienzo&&mc<o.mes_comienzo)err='El mes de inicio no puede ser anterior al inicio del préstamo ('+mesAñoCap(o.mes_comienzo)+').';
+      else if(endMk&&mc>=endMk)err='El préstamo vence en '+mesAñoCap(endMk)+': elige un mes de inicio anterior.';
+      else if((o.pagos||[]).some(function(p){return pagoPeriodo(p)>mc;}))err='El original tiene pagos de meses posteriores a '+mesAñoCap(mc)+'. Corrige su periodo o elige otro mes.';
+      else if(directo&&!(ex.is>0))err='El titular debe recibir interés: escribe su tasa (int. socio).';
+      else if(directo&&ex.ip<0)err='La tasa propia no puede ser negativa.';
+      else if(directo&&suma6(ex.is+ex.ip)!==suma6(tasaCli))err='Las dos tasas deben sumar '+pctTxt(tasaCli)+' (la tasa del cliente).';
+      if(err){refresh();return;}
+      var l={id:GID(),año:o.año,dia:o.dia,mes_fin:o.mes_fin,monto:o.monto,socio:wz.titular,
+        int_socio:directo?ex.is:(o.int_socio||0),int_propio:directo?ex.ip:(o.int_propio||0),
+        responsable:o.responsable,mes_comienzo:mc,status:'active',pagos:[],nota:'🎁 Regalo (préstamo existente)',
+        created_at:new Date().toISOString(),moneda:o.moneda||'COP',tasa_cambio:o.moneda==='USD'?o.tasa_cambio:null,continuacion_de:o.id};
+      // Misma regla de apertura que +Nuevo (también la aplica a las continuaciones).
+      if(l.dia<=TODAY_DIA&&mc===CURR_MK){
+        var _apM={id:GID(),tipo:'interes',monto:Math.round(IMc(l)),fecha:isoToday(),periodo:CURR_MK,nota:'Mes de apertura'};
+        if(isUSD(l))_apM.monto_usd=Math.round(IM(l));
+        l.pagos=[_apM];l.recibido=true;
+      }
+      wz.borrador=l;
+      paso3();
+    }
+    refresh();
   }
   function paso3(){
     var l=wz.borrador;
-    if(!wz.rg)wz.rg={tipo:'completo',ocasion:'',ocasion_otro:'',ocasion_emoji:'',de:'JULIAN',beneficiario:'',dedicatoria:'',fecha:isoToday()};
+    var origen=(wz.modo==='existente'&&l.continuacion_de)?findLoanById(l.continuacion_de):null;
+    // "De parte de": por defecto JULIAN, o el socio del préstamo existente (editable). Si se cambia de
+    // préstamo y no se había editado, sigue al socio nuevo.
+    var deDef=origen?(origen.socio||'JULIAN').trim().toUpperCase():'JULIAN';
+    if(!wz.rg)wz.rg={tipo:'completo',ocasion:'',ocasion_otro:'',ocasion_emoji:'',de:deDef,beneficiario:'',dedicatoria:'',fecha:isoToday()};
+    else if((wz.rg.de||'').trim().toUpperCase()===wz.deAuto)wz.rg.de=deDef;
+    wz.deAuto=deDef;
     var rg=wz.rg,err='',cur=null;
     function render(){
       var m=D('modal',{maxWidth:'460px'},null);
@@ -6513,7 +6702,7 @@ function showRegalarPrestamo(){
       var h2=document.createElement('h2');h2.style.cssText='color:var(--acc);font-size:17px';h2.textContent='🎁 Paso 3 de 3 · El regalo';
       hdr.appendChild(h2);hdr.appendChild(BTN('bh','✕',closeModal,null));m.appendChild(hdr);
       var sub=D(null,{fontSize:'12px',color:'var(--mut)',marginBottom:'12px'},null);
-      sub.textContent='Titular: '+l.socio+' · '+COP(montoCOP(l))+' · día '+l.dia;m.appendChild(sub);
+      sub.textContent='Titular: '+l.socio+' · '+COP(montoCOP(l))+' · día '+l.dia+(origen?' · préstamo existente de '+origen.socio:'');m.appendChild(sub);
       function opt(val,label,desc){
         var sel=rg.tipo===val;
         var box=D(null,{border:'1px solid '+(sel?'var(--acc)':'var(--bor)'),background:sel?'var(--c2)':'transparent',borderRadius:'10px',padding:'10px 12px',marginBottom:'8px',cursor:'pointer'},null);
@@ -6561,7 +6750,7 @@ function showRegalarPrestamo(){
       if(err){var er=D(null,{fontSize:'12px',color:'var(--red)',marginBottom:'8px'},null);er.textContent=err;m.appendChild(er);}
       m.appendChild(BTN('bb','👁 Vista previa del certificado',vistaPrevia,{width:'100%',marginBottom:'8px'}));
       var brow=D(null,{display:'flex',gap:'8px'},null);
-      brow.appendChild(BTN('bh','← Atrás',function(){paso2();},{flex:'1'}));
+      brow.appendChild(BTN('bh','← Atrás',function(){if(wz.modo==='existente')paso2Config();else paso2Nuevo();},{flex:'1'}));
       brow.appendChild(BTN('ba','🎁 Guardar regalo',guardar,{flex:'2'}));
       m.appendChild(brow);
       return m;
@@ -6589,9 +6778,24 @@ function showRegalarPrestamo(){
       if(err){refresh();return;}
       var r={tipo:rg.tipo==='intereses'?'intereses':'completo',ocasion:rg.ocasion,de:de,beneficiario:be,dedicatoria:(rg.dedicatoria||'').trim().slice(0,REGALO_DEDIC_MAX),fecha:rg.fecha,creado_en:new Date().toISOString()};
       if(rg.ocasion==='otro'){r.ocasion_otro=rg.ocasion_otro.trim().slice(0,40);r.ocasion_emoji=(rg.ocasion_emoji||'').trim()||'🎁';}
+      if(origen){
+        // Préstamo existente: el original se cierra (cierre_tipo 'regalo', sin devolución de capital) y su
+        // fin pasa al mes de inicio del regalo (su última cuota); la continuación sigue con el titular.
+        var o=findLoanById(origen.id);
+        if(!o||o.status!=='active'){err='El préstamo original ya no está activo.';refresh();return;}
+        var fc=isoToday(),endO=loanEndMk(o),mc=l.mes_comienzo,c={},k;
+        for(k in o)c[k]=o[k];
+        c.status='paid';c.cierre_tipo='regalo';c.fecha_cierre=fc;
+        c.regalo_entregado={beneficiario:be,tipo:r.tipo,fecha:r.fecha};
+        if(r.tipo==='intereses')c.regalo_entregado.capital_regresa_a=de;
+        if(endO&&mc<endO){var pm=mc.split('-');c.mes_fin=MESES[parseInt(pm[1],10)-1];c.año=parseInt(pm[0],10);}
+        c.nota=(o.nota?o.nota+' · ':'')+'🎁 Regalado a '+be+' ('+l.socio+') el '+fc+'; vencía '+fmtMesFinAño(o);
+        ST.loans=ST.loans.map(function(x){return x.id===o.id?c:x;});
+        l.continuacion_de=o.id;
+      }
       l.regalo=r;
       ST.loans.unshift(l);saveST();closeModal();renderApp();
-      registrarUso('regalo_creado');
+      registrarUso('regalo_creado');if(origen)registrarUso('regalo_existente');
       showToast('🎁 Regalo guardado');
       showRegaloCertificado(l.id,{nuevo:true});
     }
@@ -6702,7 +6906,14 @@ function showRegaloCertModal(l,opts){
   var msg=waRegaloMsg(l);
   var row2=D(null,{display:'flex',gap:'6px',flexWrap:'wrap',marginBottom:'8px'},null);
   row2.appendChild(mkWaBtn(msg,{flex:'1'}));row2.appendChild(mkCpBtn(msg));m.appendChild(row2);
-  if(opts.nuevo){
+  var origRg=(opts.nuevo&&l.continuacion_de)?findLoanById(l.continuacion_de):null;
+  if(origRg&&esRegaloEntregado(origRg)&&!isJulianLoan(origRg)){ // préstamo existente: mensaje a quien regala
+    var om=waRegaloEntregadoSocioMsg(origRg,origRg.fecha_cierre||isoToday());
+    var ob=D(null,{background:'var(--c2)',borderRadius:'10px',padding:'10px 12px',marginBottom:'8px'},null);
+    var ot=D(null,{fontWeight:'700',fontSize:'12px',marginBottom:'6px'},null);ot.textContent='Mensaje a '+origRg.socio+' (🎁 quien regala)';ob.appendChild(ot);
+    var orr=D(null,{display:'flex',gap:'6px'},null);orr.appendChild(mkWaBtn(om,{flex:'1'}));orr.appendChild(mkCpBtn(om));ob.appendChild(orr);m.appendChild(ob);
+  }
+  if(opts.nuevo&&!l.continuacion_de){ // continuación: para el cliente nada cambia
     var cm=waNuevoClienteMsg(l);
     var cb=D(null,{background:'var(--c2)',borderRadius:'10px',padding:'10px 12px',marginBottom:'8px'},null);
     var ct=D(null,{fontWeight:'700',fontSize:'12px',marginBottom:'6px'},null);ct.textContent='Mensaje al cliente (préstamo nuevo)';cb.appendChild(ct);
