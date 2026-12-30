@@ -1671,6 +1671,14 @@ function showNewLoan(prefill){
   sIn.addEventListener('change',function(e){fs=e.target.value;applyJulianRule(e.target.value);});
   sIn.addEventListener('blur',function(e){applyJulianRule(e.target.value);});
   m.appendChild(R2(FLD('Cliente',rIn),FLD('Socio (fuente)',sIn)));
+  // Medio de pago opcional: solo si el socio aún no tiene medios (no aplica a JULIAN).
+  var mpSt={abierto:false,tipo:'nequi'};
+  if(pfill.medio){mpSt=pfill.medio;mpSt.abierto=true;}
+  var mpWrap=D(null,null,null);mpWrap.appendChild(medioOpcionalEl(mpSt,'El socio aún no tiene medios de pago. Se guarda en su tarjeta (💳 Medios de pago).'));
+  function mpVisible(){var n=(fs||'').trim();return !!(FB.ready&&n&&n.toUpperCase()!=='JULIAN'&&!mediosDeSocio(n));}
+  function syncMp(){mpWrap.style.display=mpVisible()?'block':'none';}
+  sIn.addEventListener('input',syncMp);sIn.addEventListener('change',syncMp);
+  syncMp();m.appendChild(mpWrap);
   // Monto: en COP 'fm' es el monto directo. En USD, 'mIn' captura el monto en COP (fmCOP) y
   // el monto en USD (fm, lo que se GUARDA en el préstamo) se CALCULA = COP ÷ tasa, editable.
   var mIn=INP({type:'number',value:(fmon==='USD'?fmCOP:fm)||'',placeholder:'0'});
@@ -1864,9 +1872,11 @@ function showNewLoan(prefill){
       l.pagos=[_apM];
       l.recibido=true;
     }
-    if(modoRegalo){pfill.onNext(l);return;}
+    var mpNuevo=mpVisible()?medioOpcionalLeer(mpSt):null;
+    if(modoRegalo){pfill.onNext(l,mpNuevo);return;} // el regalo guarda el medio al guardar el regalo
     guardadoNuevo=true;
     ST.loans.unshift(l);saveST();closeModal();renderApp();
+    if(mpNuevo)agregarMedioSocio(l.socio,mpNuevo);
     registrarUso(l.continuacion_de?'nuevo_guardado_continuacion':'nuevo_guardado');
     showNewLoanMessagesModal(l);
   },{width:'100%'}));
@@ -2753,6 +2763,12 @@ function showGiroModal(socio,pre){
     var h2=document.createElement('h2');h2.style.cssText='color:var(--acc);font-size:17px';h2.textContent='🏦 Registrar giro — '+socio;
     hdr.appendChild(h2);hdr.appendChild(BTN('bh','✕',closeModal,null));m.appendChild(hdr);
     if(pre&&pre.paso){var ps=D(null,{fontSize:'12px',color:'var(--mut)',marginTop:'-6px',marginBottom:'10px'},null);ps.textContent='Giros del día '+pre.paso.dia+' · socio '+pre.paso.i+' de '+pre.paso.n;m.appendChild(ps);}
+    // Medios de pago del socio: "Usar" prellena modalidad y referencia (y el detalle si es "otro").
+    m.appendChild(giroMediosEl(socio,st.medioId,function(md){
+      st.medioId=md.id;st.modalidad=MEDIO_MODALIDAD[md.tipo]||'transferencia';st.referencia=medioRefTxt(md);
+      if(st.modalidad==='otro')st.detalle=medioRefTxt(md);
+      st.err='';st.scroll=0;refresh();
+    },function(){refresh();}));
     var tSel=MSEL(GIRO_TIPOS,st.tipo);tSel.addEventListener('change',function(e){st.tipo=e.target.value;st.montoManual=false;syncMonto();refresh();});
     m.appendChild(FLD('Tipo de giro',tSel));
     var box=D(null,{background:'var(--c2)',borderRadius:'10px',padding:'6px 10px',marginBottom:'6px',maxHeight:'40vh',overflowY:'auto',WebkitOverflowScrolling:'touch'},null);
@@ -2873,7 +2889,7 @@ function showGiroModal(socio,pre){
       closeModal();renderApp();
       showToast('✅ Giro registrado — '+socio);
       if(st.comp)guardarComprobante(g,st.comp.dataUrl,function(err){if(err)showToast('⚠️ '+err);else{showToast('📎 Comprobante guardado');if(curTab==='socios')renderApp();}});
-      showGiroMsgModal(g,chainNext,chainLbl);
+      showGiroMsgModal(g,chainNext,chainLbl,st.comp?st.comp.dataUrl:null);
     },{flex:'2'}));
     m.appendChild(brow);
     return m;
@@ -2989,8 +3005,30 @@ function waGiroMsg(g){
   lines.push('','✅ Confirma recibo 🙏');
   return lines.join('\n');
 }
-function showGiroMsgModal(g,next,nextLbl){
+// compUrl: dataUrl del comprobante recién adjuntado (aún subiendo). Con comprobante, el archivo JPEG se
+// prepara al abrir el modal para que navigator.share salga dentro del mismo toque.
+function showGiroMsgModal(g,next,nextLbl,compUrl){
   var pv=false,cur=null;
+  var conComp=!g.anula_a&&(!!compUrl||tieneComprobante(g.id)),compFile=null,compEstado=conComp?'cargando':'no';
+  if(conComp){
+    var alListo=function(u){
+      if(!u){compEstado='no';if(cur&&AM&&cur.parentNode)refresh();return;}
+      comprobanteJpegFile(u,'comprobante-giro-'+(g.socio||'').toLowerCase().replace(/[^a-z0-9]+/g,'-')+'-'+g.fecha+'.jpg',function(f){
+        compFile=f;compEstado=(f&&puedeCompartirArchivo(f))?'listo':'no';if(cur&&AM&&cur.parentNode)refresh();
+      });
+    };
+    if(compUrl)alListo(compUrl);else cargarComprobanteUrl(g.id,alListo);
+  }
+  function waBtn(msg){
+    if(!conComp)return mkWaBtn(msg);
+    var b=BTN('bw','📲 WhatsApp',function(){
+      if(compEstado==='listo'&&compFile){compartirComprobanteWa(compFile,msg);return;}
+      if(compEstado==='cargando'){showToast('📎 Preparando el comprobante… toca de nuevo en un momento');return;}
+      openWhatsApp(msg); // sin share de archivos: igual que siempre
+    },null);
+    b.setAttribute('data-wa-comprobante',compEstado);
+    return b;
+  }
   function render(){
     var m=D('modal',null,null);
     var hdr=D(null,{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:'14px'},null);
@@ -3000,9 +3038,10 @@ function showGiroMsgModal(g,next,nextLbl){
     var box=D(null,{background:'var(--c2)',borderRadius:'10px',padding:'12px',marginBottom:'12px'},null);
     var t=D(null,{fontWeight:'700',fontSize:'13px',marginBottom:'8px'},null);t.textContent='Mensaje para '+g.socio+' · '+COP(g.monto);box.appendChild(t);
     var row=D(null,{display:'flex',gap:'6px',flexWrap:'wrap'},null);
-    row.appendChild(mkWaBtn(msg));row.appendChild(mkCpBtn(msg));
+    row.appendChild(waBtn(msg));row.appendChild(mkCpBtn(msg));
     row.appendChild(BTN('bh',pv?'Ocultar':'👁 Ver mensaje',function(){pv=!pv;refresh();},{flex:'1'}));
     box.appendChild(row);
+    if(conComp&&compEstado!=='no'){var ci=D(null,{fontSize:'11px',color:'var(--mut)',marginTop:'8px'},null);ci.setAttribute('data-comp-info','1');ci.textContent=compEstado==='listo'?'📎 WhatsApp envía el comprobante con el mensaje (el texto también queda copiado).':'📎 Preparando el comprobante…';box.appendChild(ci);}
     if(pv){var pvb=D('pvb',null,null);pvb.textContent=msg;box.appendChild(pvb);}
     m.appendChild(box);
     if(next)m.appendChild(BTN('ba',nextLbl||'Siguiente socio →',function(){closeModal();next();},{width:'100%'}));
@@ -3040,6 +3079,293 @@ function showGiroDetail(g){
   if(!anul&&!g.anula_a)brow.appendChild(BTN('br','Anular giro',function(){showAnularGiro(g);},{flex:'1'}));
   m.appendChild(brow);
   showModal(m);
+}
+// ════════════════ COMPARTIR COMPROBANTE CON EL MENSAJE DEL GIRO ════════════════
+// Con comprobante y share de archivos (iPhone/Android): el botón WhatsApp abre la hoja de compartir
+// con la imagen (JPEG) + el texto, y además copia el texto (WhatsApp en iOS suele soltar el texto
+// cuando va con imagen). Sin share de archivos: openWhatsApp(texto) como siempre.
+var MSG_COPIADO_WA='Mensaje copiado: si WhatsApp no lo pega, mantén presionado y pega';
+function dataUrlABlob(u){
+  var p=(u||'').split(','),mime=((p[0]||'').match(/:(.*?);/)||[])[1]||'image/jpeg';
+  var bin=atob(p[1]||''),n=bin.length,a=new Uint8Array(n);
+  while(n--)a[n]=bin.charCodeAt(n);
+  return new Blob([a],{type:mime});
+}
+// cb(File|null). Si la imagen no es JPEG se re-codifica en canvas (fondo blanco).
+function comprobanteJpegFile(dataUrl,nombre,cb){
+  try{
+    if(/^data:image\/jpe?g/i.test(dataUrl||'')){cb(new File([dataUrlABlob(dataUrl)],nombre,{type:'image/jpeg'}));return;}
+    var img=new Image();
+    img.onload=function(){
+      try{
+        var c=document.createElement('canvas');c.width=img.naturalWidth;c.height=img.naturalHeight;
+        var x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(img,0,0);
+        cb(new File([dataUrlABlob(c.toDataURL('image/jpeg',0.9))],nombre,{type:'image/jpeg'}));
+      }catch(e){cb(null);}
+    };
+    img.onerror=function(){cb(null);};
+    img.src=dataUrl;
+  }catch(e){cb(null);}
+}
+// cb(dataUrl|null): COMP_CACHE o comprobantes/{id}.
+function cargarComprobanteUrl(id,cb){
+  if(COMP_CACHE[id]){cb(COMP_CACHE[id]);return;}
+  if(!FB.ready||!FB.db){cb(null);return;}
+  FB.db.collection('comprobantes').doc(id).get().then(function(d){
+    var x=d.exists?d.data():null;
+    if(x&&x.imagen){COMP_CACHE[id]=x.imagen;cb(x.imagen);}else cb(null);
+  }).catch(function(e){console.warn('[comprobante · compartir]',e&&e.message);cb(null);});
+}
+function copiarTexto(t){
+  function fb(){var ta=document.createElement('textarea');ta.value=t;ta.setAttribute('readonly','');ta.style.cssText='position:fixed;top:-9999px;left:-9999px';document.body.appendChild(ta);ta.select();try{document.execCommand('copy');}catch(e){}document.body.removeChild(ta);}
+  try{if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).catch(fb);return;}}catch(e){}
+  fb();
+}
+// Se llama dentro del toque: copia y abre la hoja de compartir en el mismo gesto.
+function compartirComprobanteWa(f,msg){
+  copiarTexto(msg);
+  showToastAction(MSG_COPIADO_WA,null,null,7000);
+  registrarUso('giro_compartir_comprobante');
+  navigator.share({files:[f],text:msg}).catch(function(e){
+    var nm=e&&e.name;
+    if(nm==='AbortError')return;
+    if(nm==='NotAllowedError'){ // el toque ya no cuenta como reciente: se ofrece uno nuevo
+      showToastAction('📎 Comprobante listo','📤 Compartir',function(){
+        navigator.share({files:[f],text:msg}).catch(function(e2){if(!(e2&&e2.name==='AbortError'))openWhatsApp(msg);});
+      },15000);
+      return;
+    }
+    console.warn('[giro · compartir]',e);openWhatsApp(msg);
+  });
+}
+
+// ════════════════ MEDIOS DE PAGO DEL SOCIO (medios_pago/{code}) ════════════════
+// Un documento por socio (id = código de socios/{code}):
+// {socio_email, medios:[{id,tipo,valor,banco,titular,nota}], preferido (id del medio), nota_proximos,
+//  actualizado_por:'admin'|'socio', actualizado_en (ms), confirmado:bool}.
+// Lo que guarda el admin queda confirmado. Si el socio lo cambia desde socio.html queda confirmado=false:
+// aviso en la campana y "⚠️ sin confirmar" en el giro hasta tocar "Confirmar".
+var MEDIOS_PAGO={};   // code → documento (onSnapshot, solo admin)
+var SOCIOS_CODE={};   // NOMBRE → id de socios/{code} (lo llena loadSociosMap)
+var MEDIO_TIPOS=[['breb','Bre-B (llave)'],['nequi','Nequi'],['daviplata','Daviplata'],['cuenta','Cuenta bancaria'],['tarjeta','Tarjeta de crédito'],['otro','Otro']];
+var MEDIO_VALOR_LBL={breb:'Llave Bre-B',nequi:'Número Nequi',daviplata:'Número Daviplata',cuenta:'Número de cuenta',tarjeta:'Número de tarjeta',otro:'Llave o número'};
+var MEDIO_MODALIDAD={breb:'transferencia',nequi:'transferencia',daviplata:'transferencia',cuenta:'transferencia',tarjeta:'abono_tarjeta',otro:'otro'};
+var MEDIOS_MAX=10;
+function codeDeSocio(nombre){var n=(nombre||'').toUpperCase();return SOCIOS_CODE[n]||SOCIOS_PENDIENTES[n]||socioCodeDe(nombre);}
+function nombreDeCode(code){
+  var k;
+  for(k in SOCIOS_CODE){if(SOCIOS_CODE.hasOwnProperty(k)&&SOCIOS_CODE[k]===code)return k;}
+  for(k in SOCIOS_PENDIENTES){if(SOCIOS_PENDIENTES.hasOwnProperty(k)&&SOCIOS_PENDIENTES[k]===code)return k;}
+  return (code||'').toUpperCase();
+}
+function mediosDocDe(nombre){return MEDIOS_PAGO[codeDeSocio(nombre)]||null;}
+function mediosDeSocio(nombre){var d=mediosDocDe(nombre);return d&&d.medios&&d.medios.length?d:null;}
+// Preferido primero; el resto en el orden guardado.
+function mediosOrdenados(d){
+  var ms=(d&&d.medios)||[],out=[],i;
+  for(i=0;i<ms.length;i++){if(ms[i].id===d.preferido)out.push(ms[i]);}
+  for(i=0;i<ms.length;i++){if(ms[i].id!==d.preferido)out.push(ms[i]);}
+  return out;
+}
+function medioTipoLbl(t){return giroOptLbl(MEDIO_TIPOS,t);}
+function medioRefTxt(m){return medioTipoLbl(m.tipo)+(m.banco?' '+m.banco:'')+' '+m.valor;}
+function medioSinConfirmar(d){return !!(d&&d.confirmado===false&&d.actualizado_por==='socio');}
+function mediosCambiados(){
+  var out=[],k;
+  for(k in MEDIOS_PAGO){if(MEDIOS_PAGO.hasOwnProperty(k)&&medioSinConfirmar(MEDIOS_PAGO[k]))out.push({code:k,nombre:nombreDeCode(k),doc:MEDIOS_PAGO[k]});}
+  out.sort(function(a,b){return (b.doc.actualizado_en||0)-(a.doc.actualizado_en||0);});
+  return out;
+}
+function limpiarMedio(m){
+  var t=String((m&&m.tipo)||'otro');if(!MEDIO_MODALIDAD.hasOwnProperty(t))t='otro';
+  function c(v,n){return String(v||'').trim().replace(/\s+/g,' ').slice(0,n);}
+  return {id:(m&&m.id)||('mp'+GID()),tipo:t,valor:c(m&&m.valor,60),banco:c(m&&m.banco,40),titular:c(m&&m.titular,60),nota:c(m&&m.nota,120)};
+}
+// Escucha medios_pago (solo admin). Actualiza la campana; si no hay modal abierto, redibuja Socios.
+function loadMediosPago(){
+  if(!FB.ready||!FB.db||loadMediosPago._u)return;
+  loadMediosPago._u=FB.db.collection('medios_pago').onSnapshot(function(snap){
+    var m={};snap.forEach(function(d){m[d.id]=d.data()||{};});
+    MEDIOS_PAGO=m;
+    if(typeof APP_STARTED!=='undefined'&&APP_STARTED){pintarCampana();if(curTab==='socios'&&!AM)renderContent();}
+  },function(e){console.warn('[medios_pago]',e&&e.message);loadMediosPago._u=null;});
+}
+// Guarda (admin) el documento completo del socio. cambios: {medios?, preferido?}. Queda confirmado.
+function guardarMediosPago(nombre,cambios,cb){
+  cb=cb||function(){};
+  var code=codeDeSocio(nombre),prev=MEDIOS_PAGO[code]||{};
+  var ms=(cambios.medios!==undefined?cambios.medios:(prev.medios||[])).map(limpiarMedio).filter(function(x){return !!x.valor;}).slice(0,MEDIOS_MAX);
+  var pref=cambios.preferido!==undefined?cambios.preferido:(prev.preferido||null);
+  if(!ms.some(function(x){return x.id===pref;}))pref=ms.length?ms[0].id:null;
+  var d={socio_email:socioEmail(nombre)||prev.socio_email||null,medios:ms,preferido:pref,nota_proximos:prev.nota_proximos||'',
+    actualizado_por:'admin',actualizado_en:Date.now(),confirmado:true};
+  MEDIOS_PAGO[code]=d;pintarCampana();
+  registrarUso('medios_pago_admin');
+  if(!FB.ready||!FB.db){cb('Sin conexión a la nube: no se guardó.');return;}
+  FB.db.collection('medios_pago').doc(code).set(d).then(function(){cb(null);})
+    .catch(function(e){console.warn('[medios_pago · guardar]',e&&e.message);cb('No se pudo guardar el medio de pago.');});
+}
+// Agrega un medio (desde + Nuevo, regalo o nuevo socio). Si no había preferido, queda preferido.
+function agregarMedioSocio(nombre,m,cb){
+  var prev=mediosDocDe(nombre)||{},ms=(prev.medios||[]).slice();
+  ms.push(limpiarMedio(m));
+  guardarMediosPago(nombre,{medios:ms},function(err){if(err)showToast('⚠️ '+err);else showToast('💳 Medio de pago guardado — '+nombre);if(cb)cb(err);});
+}
+function confirmarMediosPago(nombre,cb){
+  var code=codeDeSocio(nombre),d=MEDIOS_PAGO[code];
+  if(!d){if(cb)cb(null);return;}
+  d.confirmado=true;pintarCampana();
+  registrarUso('medios_pago_confirmar');
+  if(!FB.ready||!FB.db){if(cb)cb('Sin conexión a la nube.');return;}
+  FB.db.collection('medios_pago').doc(code).update({confirmado:true}).then(function(){if(cb)cb(null);})
+    .catch(function(e){d.confirmado=false;pintarCampana();console.warn('[medios_pago · confirmar]',e&&e.message);if(cb)cb('No se pudo confirmar.');});
+}
+// Formulario de un medio. st (objeto) guarda lo escrito y sobrevive a los refresh del modal.
+function medioFormEl(st){
+  if(!st.tipo)st.tipo='nequi';
+  var w=D(null,null,null);w.setAttribute('data-medio-form','1');
+  var tSel=MSEL(MEDIO_TIPOS,st.tipo);
+  var vIn=INP({type:'text',value:st.valor||'',placeholder:'Ej: 3001234567',autocapitalize:'none'});vIn.setAttribute('data-medio-valor','1');
+  var vFld=FLD(MEDIO_VALOR_LBL[st.tipo],vIn);
+  tSel.addEventListener('change',function(e){st.tipo=e.target.value;vFld.querySelector('label').textContent=MEDIO_VALOR_LBL[st.tipo];});
+  vIn.addEventListener('input',function(e){st.valor=e.target.value;});
+  var bIn=INP({type:'text',value:st.banco||'',placeholder:'Ej: Bancolombia'});bIn.addEventListener('input',function(e){st.banco=e.target.value;});
+  var hIn=INP({type:'text',value:st.titular||'',placeholder:'Nombre del titular'});hIn.addEventListener('input',function(e){st.titular=e.target.value;});
+  var nIn=INP({type:'text',value:st.nota||'',placeholder:'Opcional (ej: cuenta de ahorros)'});nIn.addEventListener('input',function(e){st.nota=e.target.value;});
+  w.appendChild(R2(FLD('Tipo',tSel),vFld));
+  w.appendChild(R2(FLD('Banco (opcional)',bIn),FLD('Titular (opcional)',hIn)));
+  w.appendChild(FLD('Nota',nIn));
+  return w;
+}
+// Bloque plegable "💳 Medio de pago (opcional)" para nuevo socio y + Nuevo / regalo. st: {abierto,...medio}.
+function medioOpcionalEl(st,sub){
+  var w=D(null,{border:'1px dashed var(--bor)',borderRadius:'10px',padding:'8px 10px',marginBottom:'10px'},null);w.setAttribute('data-medio-opcional','1');
+  var h=D(null,{display:'flex',justifyContent:'space-between',alignItems:'center',cursor:'pointer',fontSize:'13px',fontWeight:'600'},null);
+  var ht=S(null,null,null);ht.textContent='💳 Medio de pago (opcional)';var hc=S(null,{color:'var(--mut)',fontSize:'11px'},null);hc.textContent=st.abierto?'▾':'▸';
+  h.appendChild(ht);h.appendChild(hc);w.appendChild(h);
+  var body=D(null,{marginTop:'8px',display:st.abierto?'block':'none'},null);
+  if(sub){var sx=D(null,{fontSize:'11px',color:'var(--mut)',marginBottom:'8px',lineHeight:'1.45'},null);sx.textContent=sub;body.appendChild(sx);}
+  body.appendChild(medioFormEl(st));w.appendChild(body);
+  h.addEventListener('click',function(){st.abierto=!st.abierto;body.style.display=st.abierto?'block':'none';hc.textContent=st.abierto?'▾':'▸';});
+  return w;
+}
+// Medio escrito en el bloque opcional (o null si está cerrado o sin valor).
+function medioOpcionalLeer(st){if(!st||!st.abierto||!String(st.valor||'').trim())return null;return limpiarMedio(st);}
+function fechaHoraCorta(ms){try{return new Date(ms).toLocaleString('es-CO',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'});}catch(e){return '';}}
+// ── Modal admin: ver, agregar, editar, quitar, marcar preferido y confirmar ──
+function showMediosPagoModal(nombre){
+  var st={edit:null,form:{},confDel:null,err:'',busy:false},cur=null;
+  function doc(){return mediosDocDe(nombre)||{medios:[],preferido:null};}
+  function guardar(cambios,okMsg){
+    st.busy=true;st.err='';refresh();
+    guardarMediosPago(nombre,cambios,function(err){st.busy=false;if(err)st.err=err;else{st.edit=null;st.confDel=null;showToast(okMsg);}refresh();});
+  }
+  function render(){
+    var d=doc(),ms=mediosOrdenados(d),i;
+    var m=D('modal',{maxWidth:'460px'},null);
+    var hdr=D(null,{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:'12px'},null);
+    var h2=document.createElement('h2');h2.style.cssText='color:var(--acc);font-size:17px';h2.textContent='💳 Medios de pago — '+nombre;
+    hdr.appendChild(h2);hdr.appendChild(BTN('bh','✕',closeModal,null));m.appendChild(hdr);
+    if(medioSinConfirmar(d)){
+      var wb=D(null,{background:'var(--c-warn-bg)',border:'1px solid var(--acc)',borderRadius:'10px',padding:'10px',marginBottom:'10px'},null);wb.setAttribute('data-medios-sin-confirmar','1');
+      var wt=D(null,{fontSize:'12px',lineHeight:'1.45',marginBottom:'8px'},null);
+      wt.textContent='⚠️ '+nombre+' cambió su medio de pago'+(d.actualizado_en?' ('+fechaHoraCorta(d.actualizado_en)+')':'')+'. Revísalo antes de girar.';
+      wb.appendChild(wt);
+      wb.appendChild(BTN('bg','✓ Confirmar',function(){confirmarMediosPago(nombre,function(err){if(err)showToast('⚠️ '+err);else showToast('✅ Medio de pago confirmado');refresh();});},{width:'100%',fontSize:'13px'}));
+      m.appendChild(wb);
+    }else if(d.actualizado_en){
+      var up=D(null,{fontSize:'11px',color:'var(--mut)',marginBottom:'8px'},null);
+      up.textContent='✓ Confirmado · actualizado por '+(d.actualizado_por==='socio'?'el socio':'ti')+' el '+fechaHoraCorta(d.actualizado_en);m.appendChild(up);
+    }
+    if(d.nota_proximos){var np=D(null,{background:'var(--c2)',borderRadius:'8px',padding:'8px 10px',fontSize:'12px',marginBottom:'10px',lineHeight:'1.45'},null);np.textContent='📝 Nota del socio para próximos pagos: '+d.nota_proximos;m.appendChild(np);}
+    if(ms.length===0&&st.edit===null){var nn=D(null,{fontSize:'12px',color:'var(--mut)',padding:'6px 0 12px'},null);nn.textContent='Aún no tiene medios de pago registrados.';m.appendChild(nn);}
+    for(i=0;i<ms.length;i++){
+      (function(md){
+        var pref=md.id===d.preferido;
+        var r=D(null,{background:'var(--c2)',border:'2px solid '+(pref?'var(--acc)':'var(--bor)'),borderRadius:'10px',padding:'10px',marginBottom:'8px'},null);r.setAttribute('data-medio-id',md.id);
+        if(st.edit===md.id){
+          r.appendChild(medioFormEl(st.form));
+          var er=D(null,{display:'flex',gap:'6px'},null);
+          er.appendChild(BTN('bh','Cancelar',function(){st.edit=null;refresh();},{flex:'1',fontSize:'12px'}));
+          er.appendChild(BTN('bg',st.busy?'Guardando…':'💾 Guardar',function(){
+            if(st.busy)return;if(!String(st.form.valor||'').trim()){st.err='Escribe la llave o el número.';refresh();return;}
+            guardar({medios:doc().medios.map(function(x){return x.id===md.id?limpiarMedio(st.form):x;})},'💳 Medio actualizado');
+          },{flex:'2',fontSize:'12px'}));
+          r.appendChild(er);m.appendChild(r);return;
+        }
+        var t1=D(null,{fontSize:'12px',fontWeight:'700',marginBottom:'2px'},null);t1.textContent=(pref?'⭐ ':'')+medioTipoLbl(md.tipo)+(md.banco?' · '+md.banco:'')+(pref?' · preferido':'');
+        var t2=D('mn',{fontSize:'15px',fontWeight:'700',wordBreak:'break-all'},null);t2.textContent=md.valor;
+        r.appendChild(t1);r.appendChild(t2);
+        if(md.titular||md.nota){var t3=D(null,{fontSize:'11px',color:'var(--mut)',marginTop:'2px'},null);t3.textContent=[md.titular?'Titular: '+md.titular:'',md.nota].filter(Boolean).join(' · ');r.appendChild(t3);}
+        var br=D(null,{display:'flex',gap:'6px',flexWrap:'wrap',marginTop:'8px'},null);
+        br.appendChild(mkCpBtn(md.valor));
+        br.appendChild(BTN('bh','✏️ Editar',function(){st.edit=md.id;st.form={id:md.id,tipo:md.tipo,valor:md.valor,banco:md.banco,titular:md.titular,nota:md.nota};st.confDel=null;st.err='';refresh();},{fontSize:'12px'}));
+        if(!pref)br.appendChild(BTN('bh','⭐ Preferido',function(){if(!st.busy)guardar({preferido:md.id},'⭐ Preferido: '+medioTipoLbl(md.tipo));},{fontSize:'12px'}));
+        if(st.confDel===md.id){
+          br.appendChild(BTN('bh','No',function(){st.confDel=null;refresh();},{fontSize:'12px'}));
+          br.appendChild(BTN('br','Sí, quitar',function(){if(!st.busy)guardar({medios:doc().medios.filter(function(x){return x.id!==md.id;})},'🗑 Medio quitado');},{fontSize:'12px'}));
+        }else br.appendChild(BTN('bh','🗑',function(){st.confDel=md.id;refresh();},{fontSize:'12px'}));
+        r.appendChild(br);m.appendChild(r);
+      })(ms[i]);
+    }
+    if(st.edit==='nuevo'){
+      var nb=D(null,{background:'var(--c2)',borderRadius:'10px',padding:'10px',marginBottom:'8px'},null);
+      var nt=D(null,{fontSize:'12px',fontWeight:'700',marginBottom:'8px'},null);nt.textContent='+ Nuevo medio de pago';nb.appendChild(nt);
+      nb.appendChild(medioFormEl(st.form));
+      var nr=D(null,{display:'flex',gap:'6px'},null);
+      nr.appendChild(BTN('bh','Cancelar',function(){st.edit=null;st.err='';refresh();},{flex:'1',fontSize:'12px'}));
+      nr.appendChild(BTN('bg',st.busy?'Guardando…':'💾 Agregar',function(){
+        if(st.busy)return;if(!String(st.form.valor||'').trim()){st.err='Escribe la llave o el número.';refresh();return;}
+        var nuevo=limpiarMedio(st.form),cambios={medios:(doc().medios||[]).concat([nuevo])};
+        if(st.form.preferir)cambios.preferido=nuevo.id;
+        guardar(cambios,'💳 Medio agregado');
+      },{flex:'2',fontSize:'12px'}));
+      nb.appendChild(nr);m.appendChild(nb);
+    }else if(st.edit===null&&ms.length<MEDIOS_MAX){
+      m.appendChild(BTN('bb','+ Agregar medio de pago',function(){st.edit='nuevo';st.form={tipo:'nequi'};st.confDel=null;st.err='';refresh();},{width:'100%',marginBottom:'8px',fontSize:'13px'}));
+    }
+    if(st.err){var ee=D(null,{fontSize:'12px',color:'var(--red)',marginBottom:'8px'},null);ee.textContent=st.err;m.appendChild(ee);}
+    m.appendChild(BTN('ba','Listo',closeModal,{width:'100%'}));
+    return m;
+  }
+  function refresh(){var nw=render();if(cur&&AM)replModal(cur,nw);else showModal(nw);cur=nw;}
+  registrarUso('medios_pago_ver');
+  refresh();
+}
+// ── Bloque del giro: medios del socio con "📋 Copiar"; "Usar" prellena modalidad y referencia ──
+function giroMediosEl(socio,selId,onUsar,onCambio){
+  var raw=mediosDocDe(socio),d=mediosDeSocio(socio);
+  var box=D(null,{background:'var(--c2)',borderRadius:'10px',padding:'10px',marginBottom:'10px'},null);box.setAttribute('data-giro-medios','1');
+  var top=D(null,{display:'flex',justifyContent:'space-between',alignItems:'center',gap:'8px',flexWrap:'wrap'},null);
+  var tt=D(null,{fontSize:'12px',fontWeight:'700'},null);tt.textContent='💳 Medios de pago';top.appendChild(tt);
+  if(medioSinConfirmar(raw)){
+    var tg=D(null,{display:'flex',alignItems:'center',gap:'6px'},null);
+    var tgs=S(null,{fontSize:'11px',fontWeight:'700',color:'var(--acc)',border:'1px solid var(--acc)',borderRadius:'12px',padding:'2px 8px'},null);tgs.textContent='⚠️ sin confirmar';tgs.setAttribute('data-sin-confirmar','1');
+    tg.appendChild(tgs);
+    tg.appendChild(BTN('bg','Confirmar',function(){confirmarMediosPago(socio,function(err){if(err)showToast('⚠️ '+err);else showToast('✅ Medio de pago confirmado');onCambio();});},{fontSize:'11px',padding:'2px 10px',minHeight:'28px'}));
+    top.appendChild(tg);
+  }
+  box.appendChild(top);
+  if(!d){var nn=D(null,{fontSize:'11px',color:'var(--mut)',marginTop:'4px'},null);nn.textContent='Sin medios registrados. Agrégalos en Socios → '+socio+' → 💳 Medios de pago.';box.appendChild(nn);return box;}
+  var ms=mediosOrdenados(d),i;
+  for(i=0;i<ms.length;i++){
+    (function(md){
+      var pref=md.id===d.preferido,sel=md.id===selId;
+      var r=D(null,{display:'flex',alignItems:'center',gap:'8px',padding:'8px',marginTop:'6px',borderRadius:'8px',background:'var(--card)',border:'2px solid '+(sel?'var(--grn)':(pref?'var(--acc)':'var(--bor)'))},null);
+      r.setAttribute('data-giro-medio',md.id);
+      var l=D(null,{flex:'1',minWidth:'0'},null);
+      var l1=D(null,{fontSize:'11px',color:pref?'var(--acc)':'var(--mut)',fontWeight:'600'},null);l1.textContent=(pref?'⭐ Preferido · ':'')+medioTipoLbl(md.tipo)+(md.banco?' · '+md.banco:'');
+      var l2=D('mn',{fontSize:'14px',fontWeight:'700',wordBreak:'break-all'},null);l2.textContent=md.valor;
+      l.appendChild(l1);l.appendChild(l2);
+      if(md.titular){var l3=D(null,{fontSize:'11px',color:'var(--mut)'},null);l3.textContent=md.titular;l.appendChild(l3);}
+      r.appendChild(l);
+      r.appendChild(mkCpBtn(md.valor));
+      r.appendChild(BTN(sel?'bg':'bh',sel?'✓ Usando':'Usar',function(){onUsar(md);},{fontSize:'12px',padding:'0 10px',minHeight:'34px'}));
+      box.appendChild(r);
+    })(ms[i]);
+  }
+  if(d.nota_proximos){var np=D(null,{fontSize:'11px',marginTop:'8px',lineHeight:'1.45'},null);np.textContent='📝 '+d.nota_proximos;box.appendChild(np);}
+  return box;
 }
 // ── Resumen mensual de giros de un socio (desde GIROS_DESDE hasta el mes actual) ──
 // generado = interés del socio de las cuotas de ese periodo; girado = cuotas de ese periodo en
@@ -4548,6 +4874,7 @@ function vSocios(){
         var hdr2=D(null,{display:'flex',justifyContent:'space-between',alignItems:'center',cursor:'pointer'},null);hdr2.addEventListener('click',function(){exp=!exp;rebuild();});
         var ht=D(null,null,null);var hn=D(null,{fontWeight:'700',fontSize:'16px'},null);hn.textContent=name;
         if(isJulian){var jt=S(null,{fontSize:'11px',background:'var(--c-jul-bg)',color:'var(--c-jul-txt)',padding:'2px 6px',borderRadius:'20px',marginLeft:'8px'},null);jt.textContent='directo';hn.appendChild(jt);}
+        if(medioSinConfirmar(mediosDocDe(name))){var mpt=S(null,{fontSize:'11px',color:'var(--acc)',border:'1px solid var(--acc)',padding:'1px 6px',borderRadius:'20px',marginLeft:'8px',fontWeight:'600'},null);mpt.textContent='💳 ⚠️ sin confirmar';hn.appendChild(mpt);}
         var hs=D(null,{fontSize:'12px',color:'var(--mut)'},null);
         if(inactivo){var nFin=(closedBySocio[name]||[]).length;hs.textContent=nFin?'Sin préstamos activos · '+nFin+' finalizado'+(nFin!==1?'s':''):'Sin préstamos todavía';}
         else hs.textContent=st2.count+' préstamos · '+COP(st2.capital);
@@ -4706,6 +5033,12 @@ function vSocios(){
           card.appendChild(D('sep',null,null));
           // Image export button
           if(!inactivo)card.appendChild(BTN('bb','🖼️ Generar imagen resumen',function(){showSocioExport(name,st2);},{width:'100%',marginBottom:'8px',fontSize:'12px'}));
+          // Medios de pago (medios_pago/{code}): ver, agregar, editar, preferido y confirmar cambios del socio.
+          if(FB.ready&&isAdmin()&&!isJulian){
+            var mpD=mediosDocDe(name),mpN=(mpD&&mpD.medios)?mpD.medios.length:0;
+            var mpB=BTN(medioSinConfirmar(mpD)?'ba':'bh',medioSinConfirmar(mpD)?'💳 Medios de pago · ⚠️ sin confirmar':(mpN?'💳 Medios de pago ('+mpN+')':'💳 Medios de pago · agregar'),function(){showMediosPagoModal(name);},{width:'100%',marginBottom:'8px',fontSize:'12px'});
+            mpB.setAttribute('data-medios-socio',name);card.appendChild(mpB);
+          }
           // Portal link button — genera URL de solo lectura para el socio
           card.appendChild(BTN('bp','📋 Copiar link portal',function(){
             var url='https://jitelcapital.github.io/jitel-capital/socio.html';
@@ -5065,7 +5398,8 @@ var USO_LBL={tab_cobros:'Pestaña Cobros',tab_dashboard:'Pestaña Resumen',tab_l
   backup_csv:'Backup CSV exportado',backup_drive:'Backup a Drive (manual)',backup_importar:'Backup importado',
   whatsapp:'WhatsApp',imagen:'Imagen para compartir',giro:'Giro registrado',giro_anulado:'Giro anulado',
   traspaso:'Traspaso (cierre)',extender:'Extender / actualizar',cerrar_prestamo:'Cerrar préstamo',corregir_periodo:'Corregir periodo',socio_nuevo:'Nuevo socio',
-  comprobante_adjuntar:'📎 Comprobante adjuntado',comprobante_reemplazar:'📎 Comprobante reemplazado',comprobante_ver:'📎 Comprobante visto'};
+  comprobante_adjuntar:'📎 Comprobante adjuntado',comprobante_reemplazar:'📎 Comprobante reemplazado',comprobante_ver:'📎 Comprobante visto',
+  giro_compartir_comprobante:'📎 Giro compartido con comprobante',medios_pago_ver:'💳 Medios de pago (abrir)',medios_pago_admin:'💳 Medio de pago guardado (admin)',medios_pago_confirmar:'💳 Medio de pago confirmado'};
 function usoTablaEl(){
   var wrap=D(null,{marginTop:'16px',borderTop:'1px solid var(--bor)',paddingTop:'12px'},null);
   var t=D(null,{fontWeight:'700',fontSize:'13px',marginBottom:'8px'},null);t.textContent='📈 Uso de la app';wrap.appendChild(t);
@@ -5139,9 +5473,22 @@ function showAlertsModal() {
   h2.textContent = '🔔 Alertas de Cobro';
   hdr.appendChild(h2); hdr.appendChild(BTN('bh','✕',closeModal,null));
   m.appendChild(hdr);
+  // Socios que cambiaron su medio de pago desde el portal (sin confirmar).
+  var mpc = mediosCambiados(), mi;
+  for (mi = 0; mi < mpc.length; mi++) {
+    (function(it) {
+      var bx = D(null, {background:'var(--c2)', borderLeft:'4px solid var(--acc)', borderRadius:'8px', padding:'12px', marginBottom:'8px', cursor:'pointer'}, null);
+      bx.setAttribute('data-alerta-medio', it.nombre);
+      var t1 = D(null, {fontSize:'13px', fontWeight:'600', color:'var(--acc)'}, null); t1.textContent = '💳 ' + it.nombre + ' cambió su medio de pago';
+      var t2 = D(null, {fontSize:'11px', color:'var(--mut)', marginTop:'3px'}, null); t2.textContent = (it.doc.actualizado_en ? fechaHoraCorta(it.doc.actualizado_en) + ' · ' : '') + 'Toca para revisar y confirmar';
+      bx.appendChild(t1); bx.appendChild(t2);
+      bx.addEventListener('click', function() { closeModal(); showMediosPagoModal(it.nombre); });
+      m.appendChild(bx);
+    })(mpc[mi]);
+  }
   if (alerts.length === 0) {
     var ok = D(null, {textAlign:'center', padding:'24px', color:'var(--grn)', fontSize:'15px'}, null);
-    ok.textContent = '✅ Sin alertas pendientes este mes';
+    ok.textContent = mpc.length ? '✅ Sin alertas de cobro este mes' : '✅ Sin alertas pendientes este mes';
     m.appendChild(ok);
   } else {
     var sub = D(null, {fontSize:'12px', color:'var(--mut)', marginBottom:'14px'}, null);
@@ -5845,13 +6192,16 @@ function renderApp(){
   for(i=0;i<ST.loans.length;i++){if(ST.loans[i].status==='active'){active++;totCap+=montoCOP(ST.loans[i]);}}
   document.getElementById('tsub').textContent=active+' activos · '+COP(totCap);
   // Update bell badge — reuse active count already computed above, alerts only re-evals pagos
-  var alBtn=document.getElementById('btn-alerts');
-  if(alBtn){
-    var als=getAlerts();
-    var urgents=als.filter(function(a){return a.type==='hoy'||a.type==='vencido';});
-    alBtn.textContent=urgents.length>0?'🔔 '+urgents.length:'🔔';
-  }
+  pintarCampana();
   renderContent();
+}
+// Campana: cobros urgentes (hoy/vencidos) + socios que cambiaron su medio de pago sin confirmar.
+function pintarCampana(){
+  var alBtn=document.getElementById('btn-alerts');
+  if(!alBtn)return;
+  var als=getAlerts();
+  var n=als.filter(function(a){return a.type==='hoy'||a.type==='vencido';}).length+mediosCambiados().length;
+  alBtn.textContent=n>0?'🔔 '+n:'🔔';
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -6339,13 +6689,15 @@ function loadSociosMap(){
   if(!FB.ready||!FB.db)return Promise.resolve();
   // Devuelve la promesa (ya resuelta con SOCIOS_MAP actualizado) para quien necesite esperarla (showNuevoSocio).
   return FB.db.collection('socios').get().then(function(snap){
-    var m={},pend={};
+    var m={},pend={},codes={};
     snap.forEach(function(doc){
       var d=doc.data()||{};
+      if(d.nombre)codes[(d.nombre+'').toUpperCase()]=doc.id;
       if(d.nombre&&d.email)m[(d.nombre+'').toUpperCase()]=(d.email+'').toLowerCase();
       else if(d.nombre)pend[(d.nombre+'').toUpperCase()]=doc.id; // sin correo → portal pendiente
     });
-    SOCIOS_MAP=m;SOCIOS_PENDIENTES=pend;
+    SOCIOS_MAP=m;SOCIOS_PENDIENTES=pend;SOCIOS_CODE=codes;
+    loadMediosPago(); // medios_pago/{code} en vivo (campana "cambió su medio de pago")
   }).catch(function(e){console.warn('[Firebase] No se pudo cargar la colección socios:',e&&e.message);});
 }
 
@@ -6709,7 +7061,7 @@ function showNuevoSocio(opts){
   opts=(opts&&typeof opts==='object'&&!opts.type)?opts:{}; // ignora el evento de click de BTN
   if(!FB.ready||!FB.db||!isAdmin()){showToast('Solo admin puede crear socios');return;}
   var prov=!!opts.provisional,ini=opts.inicial||{};
-  var st={nombre:ini.nombre||'',email:ini.email||'',sinCorreo:!!ini.sinCorreo,err:'',busy:false,paso:''};
+  var st={nombre:ini.nombre||'',email:ini.email||'',sinCorreo:!!ini.sinCorreo,err:'',busy:false,paso:'',mp:{abierto:false,tipo:'nequi'}};
   var cur=null;
   function render(){
     var m=D('modal',{maxWidth:'420px'},null);
@@ -6730,6 +7082,8 @@ function showNuevoSocio(opts){
     sc.addEventListener('click',function(){if(st.busy)return;st.sinCorreo=!st.sinCorreo;st.err='';refresh();});
     m.appendChild(sc);
     if(st.sinCorreo){var scx=D(null,{fontSize:'11px',color:'var(--mut)',marginTop:'-4px',marginBottom:'10px',lineHeight:'1.45'},null);scx.textContent='Se crea como "portal pendiente": sus préstamos y giros funcionan normal, pero aún no puede entrar al portal. Cuando tengas su correo, usa "✉️ Activar portal" en su tarjeta.';m.appendChild(scx);}
+    // Medio de pago opcional (en el regalo se pide en el paso 2, no aquí).
+    if(!prov)m.appendChild(medioOpcionalEl(st.mp,'Cómo recibe sus giros. También puedes agregarlo después en su tarjeta (💳 Medios de pago).'));
     if(prov){var pvx=D(null,{fontSize:'11px',color:'var(--acc)',marginBottom:'10px',lineHeight:'1.45'},null);pvx.textContent='🆕 El socio se crea al tocar "Guardar regalo" en el paso 3. Si cancelas antes, no se crea nada.';m.appendChild(pvx);}
     if(st.err){var er=D(null,{fontSize:'12px',color:'var(--red)',marginBottom:'10px'},null);er.textContent=st.err;m.appendChild(er);}
     if(st.busy){var bz=D(null,{fontSize:'12px',color:'var(--mut)',marginBottom:'10px'},null);bz.textContent='⏳ '+st.paso;m.appendChild(bz);}
@@ -6764,6 +7118,7 @@ function showNuevoSocio(opts){
     st.busy=true;st.paso='Verificando…';refresh();
     crearSocioFB(v,function(p){st.paso=p;refresh();}).then(function(r){
       st.resetFallo=r.resetFallo;st.sinContinuar=r.sinContinuar;
+      var mpN=medioOpcionalLeer(st.mp);if(mpN)agregarMedioSocio(r.nombre,mpN);
       if(r.email)exito(r.nombre,r.email,r.n);else exitoSinCorreo(r.nombre);
     }).catch(function(e){
       console.error('[altaSocio]',e);
@@ -6923,7 +7278,7 @@ function showRegalarPrestamo(){
           var a=D(null,{fontWeight:'700',fontSize:'14px'},null);a.textContent=nm;
           var b=S(null,{fontSize:'10px',color:conPortal?'var(--grn)':'var(--mut)'},null);b.textContent=conPortal?'✓ con portal':(pend?'⏳ portal pendiente':'sin portal');if(pend)b.style.color='var(--acc)';
           r.appendChild(a);r.appendChild(b);
-          r.addEventListener('click',function(){wz.titular=nm;wz.nuevo=null;paso2();});
+          r.addEventListener('click',function(){wz.titular=nm;wz.nuevo=null;if(wz.medioDe!==nm)wz.medio=null;wz.medioDe=nm;paso2();});
           list.appendChild(r);n++;
         })(ss[i]);
       }
@@ -6933,7 +7288,7 @@ function showRegalarPrestamo(){
     m.appendChild(sIn);m.appendChild(list);pintar();
     m.appendChild(BTN('bb',wz.nuevo?'✏️ Editar titular nuevo ('+wz.nuevo.nombre+')':'+ Titular nuevo (crear socio)',function(){
       if(!FB.ready||!FB.db){showToast('Crear socios requiere conexión con Firebase');return;}
-      showNuevoSocio({provisional:true,inicial:wz.nuevo,onAtras:paso1,onProvisional:function(v){wz.nuevo=v;wz.titular=v.nombre;paso2();}});
+      showNuevoSocio({provisional:true,inicial:wz.nuevo,onAtras:paso1,onProvisional:function(v){wz.nuevo=v;wz.titular=v.nombre;if(wz.medioDe!==v.nombre)wz.medio=null;wz.medioDe=v.nombre;paso2();}});
     },{width:'100%',marginBottom:'8px'}));
     m.appendChild(BTN('bh','Cancelar',closeModal,{width:'100%'}));
     showModal(m);
@@ -6961,7 +7316,7 @@ function showRegalarPrestamo(){
   }
   function paso2Nuevo(){
     wz.modo='nuevo';wz.origenId='';
-    showNewLoan({regalo:true,socio:wz.titular,borrador:wz.borradorNuevo,onNext:function(l){wz.borradorNuevo=l;wz.borrador=l;paso3();}});
+    showNewLoan({regalo:true,socio:wz.titular,borrador:wz.borradorNuevo,medio:wz.medio||null,onNext:function(l,medio){wz.borradorNuevo=l;wz.borrador=l;wz.medio=medio||null;paso3();}});
   }
   // Candidatos: activos de cualquier socio (JULIAN incluido), menos los del titular y los que ya son regalo.
   function existentesLista(){
@@ -7240,6 +7595,7 @@ function showRegalarPrestamo(){
       }
       l.regalo=r;
       ST.loans.unshift(l);saveST();closeModal();renderApp();
+      if(wz.medio&&!mediosDeSocio(l.socio)){agregarMedioSocio(l.socio,wz.medio);wz.medio=null;}
       registrarUso('regalo_creado');if(origen)registrarUso('regalo_existente');
       showToast('🎁 Regalo guardado');
       showRegaloCertificado(l.id,{nuevo:true,socioNuevo:socioNuevo});

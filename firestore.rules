@@ -91,6 +91,30 @@ service cloud.firestore {
         && request.resource.data.leido is bool;
       allow delete: if false;
     }
+    // Medios de pago del socio (un documento por socio, id = código de socios/{code}).
+    // El admin lee y escribe todo. El socio lee y escribe SOLO el suyo: socios/{code} debe tener su
+    // correo y el documento debe llevar socio_email = su correo; solo esas claves, actualizado_por
+    // 'socio' y confirmado == false (confirmar es exclusivo del admin). Nadie lo borra salvo el admin.
+    function esSocioDelCodigo(code) {
+      return request.auth != null
+        && exists(/databases/$(database)/documents/socios/$(code))
+        && esMiEmail(get(/databases/$(database)/documents/socios/$(code)).data.email);
+    }
+    match /medios_pago/{code} {
+      allow read, write: if isAdmin();
+      allow read: if esSocioDelCodigo(code);
+      allow create, update: if esSocioDelCodigo(code)
+        && esMiEmail(request.resource.data.socio_email)
+        && request.resource.data.keys().hasOnly(['socio_email', 'medios', 'preferido', 'nota_proximos', 'actualizado_por', 'actualizado_en', 'confirmado'])
+        && request.resource.data.medios is list
+        && request.resource.data.medios.size() <= 10
+        && (request.resource.data.preferido == null || (request.resource.data.preferido is string && request.resource.data.preferido.size() <= 40))
+        && request.resource.data.nota_proximos is string
+        && request.resource.data.nota_proximos.size() <= 300
+        && request.resource.data.actualizado_por == 'socio'
+        && request.resource.data.actualizado_en is int
+        && request.resource.data.confirmado == false;
+    }
     match /portal_clientes/{clienteId} {
       allow read: if true;
       allow write: if isAdmin();

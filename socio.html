@@ -45,6 +45,8 @@ html,body{background:var(--bg);color:var(--txt);font-family:-apple-system,'Segoe
 .err .err-ttl{font-size:16px;font-weight:700;color:var(--txt);margin-bottom:8px}
 input[type=email],input[type=password]{width:100%;background:var(--c2);border:1px solid var(--bor);border-radius:8px;color:var(--txt);font-family:inherit;font-size:14px;padding:10px 12px;outline:none;-webkit-appearance:none;transition:border-color .15s}
 input[type=email]:focus,input[type=password]:focus{border-color:var(--acc)}
+.fld input[type=text],.fld select{width:100%;background:var(--c2);border:1px solid var(--bor);border-radius:8px;color:var(--txt);font-family:inherit;font-size:14px;padding:10px 12px;outline:none}
+.fld input[type=text]:focus,.fld select:focus{border-color:var(--acc)}
 .fld{margin-bottom:12px}
 .fld label{display:block;font-size:10px;color:var(--mut);text-transform:uppercase;letter-spacing:.5px;margin-bottom:5px}
 .btn{border:none;border-radius:8px;cursor:pointer;font-family:inherit;font-size:14px;font-weight:600;padding:0 16px;min-height:42px;touch-action:manipulation;-webkit-tap-highlight-color:transparent;transition:opacity .15s}
@@ -277,6 +279,7 @@ input[type=email]:focus,input[type=password]:focus{border-color:var(--acc)}
 
   showLoading('Verificando acceso…');
 
+  var SOCIO_CODE=null; // id de su documento en socios (= id de medios_pago/{code})
   var currentInfo=null; // perfil del socio activo, usado por showChangePassword para volver al portal
 
   // ── Boot ──
@@ -294,6 +297,7 @@ input[type=email]:focus,input[type=password]:focus{border-color:var(--acc)}
           auth.signOut();
           return;
         }
+        SOCIO_CODE=snap.docs[0].id;
         loadLoans(snap.docs[0].data());
       })
       .catch(function(e){
@@ -789,6 +793,9 @@ input[type=email]:focus,input[type=password]:focus{border-color:var(--acc)}
       }catch(eio){}
     }
 
+    // ── MEDIOS DE PAGO ──
+    G.appendChild(mediosPagoCard(SOCIO_CODE));
+
     // ── BUZÓN ──
     G.appendChild(buzonCard(info));
 
@@ -867,6 +874,126 @@ input[type=email]:focus,input[type=password]:focus{border-color:var(--acc)}
       var a={},m={};m[acc]=firebase.firestore.FieldValue.increment(1);a[usoMk()]=m;
       usoEscribir({acciones:a});
     }catch(e){}
+  }
+
+  // ── 💳 Cómo quiero recibir mis pagos → medios_pago/{code} (code = id de su documento en socios) ──
+  // El socio agrega, edita, quita, marca preferido y deja una nota para los próximos pagos. Cada cambio
+  // guarda el documento completo con actualizado_por:'socio' y confirmado:false: Julián recibe el aviso
+  // y lo confirma desde la app (el socio no puede poner confirmado=true; lo impiden las reglas).
+  var MP_TIPOS=[['breb','Bre-B (llave)'],['nequi','Nequi'],['daviplata','Daviplata'],['cuenta','Cuenta bancaria'],['tarjeta','Tarjeta de crédito'],['otro','Otro']];
+  var MP_VALOR_LBL={breb:'Llave Bre-B',nequi:'Número Nequi',daviplata:'Número Daviplata',cuenta:'Número de cuenta',tarjeta:'Número de tarjeta',otro:'Llave o número'};
+  var MP_MAX=10,MP_NOTA_MAX=300;
+  function mpTipoLbl(t){var i;for(i=0;i<MP_TIPOS.length;i++){if(MP_TIPOS[i][0]===t)return MP_TIPOS[i][1];}return 'Otro';}
+  function mpId(){return 'mp'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);}
+  function mpLimpiar(m){
+    function c(v,n){return String(v||'').trim().replace(/\s+/g,' ').slice(0,n);}
+    var t=m&&MP_VALOR_LBL.hasOwnProperty(m.tipo)?m.tipo:'otro';
+    return {id:(m&&m.id)||mpId(),tipo:t,valor:c(m&&m.valor,60),banco:c(m&&m.banco,40),titular:c(m&&m.titular,60),nota:c(m&&m.nota,120)};
+  }
+  function selEl(opts,val){var s=document.createElement('select'),i;for(i=0;i<opts.length;i++){var o=document.createElement('option');o.value=opts[i][0];o.textContent=opts[i][1];if(opts[i][0]===val)o.selected=true;s.appendChild(o);}return s;}
+  function mediosPagoCard(code){
+    var card=el('div','card',null,null);card.setAttribute('data-medios-card','1');
+    var abierto=false,estado='cargando',d=null,edit=null,form={},confDel=null,guardando=false,err='',nota='',notaSucia=false;
+    function vacio(){return {medios:[],preferido:null,nota_proximos:''};}
+    function cargar(){
+      if(!code){estado='error';render();return;}
+      db.collection('medios_pago').doc(code).get().then(function(x){d=x.exists?(x.data()||vacio()):vacio();if(!d.medios)d.medios=[];nota=d.nota_proximos||'';estado='ok';render();})
+        .catch(function(e){console.warn('[medios_pago]',e&&e.code);estado='error';render();});
+    }
+    function ordenados(){
+      var out=[],i;for(i=0;i<d.medios.length;i++){if(d.medios[i].id===d.preferido)out.push(d.medios[i]);}
+      for(i=0;i<d.medios.length;i++){if(d.medios[i].id!==d.preferido)out.push(d.medios[i]);}return out;
+    }
+    function guardar(cambios,alTerminar){
+      var u=auth&&auth.currentUser;
+      if(!u||!u.email){err='Tu sesión se cerró. Vuelve a entrar.';render();return;}
+      var ms=(cambios.medios!==undefined?cambios.medios:d.medios).map(mpLimpiar).filter(function(x){return !!x.valor;}).slice(0,MP_MAX);
+      var pref=cambios.preferido!==undefined?cambios.preferido:d.preferido;
+      if(!ms.some(function(x){return x.id===pref;}))pref=ms.length?ms[0].id:null;
+      var nd={socio_email:(u.email+'').toLowerCase(),medios:ms,preferido:pref,
+        nota_proximos:String(cambios.nota_proximos!==undefined?cambios.nota_proximos:(d.nota_proximos||'')).trim().slice(0,MP_NOTA_MAX),
+        actualizado_por:'socio',actualizado_en:Date.now(),confirmado:false};
+      guardando=true;err='';render();
+      db.collection('medios_pago').doc(code).set(nd).then(function(){
+        d=nd;guardando=false;usoAccion('medios_pago');if(alTerminar)alTerminar();render();
+      }).catch(function(e){console.warn('[medios_pago · guardar]',e&&e.code);guardando=false;err='No se pudo guardar. Intenta de nuevo.';render();});
+    }
+    function formEl(){
+      var w=el('div',null,{background:'var(--c2)',borderRadius:'10px',padding:'10px',marginBottom:'8px'},null);
+      var ts=selEl(MP_TIPOS,form.tipo||'nequi');
+      var vi=inpEl('text','Ej: 3001234567',form.valor||'');vi.setAttribute('data-mp-valor','1');
+      var vf=fldEl(MP_VALOR_LBL[form.tipo||'nequi'],vi);
+      ts.addEventListener('change',function(){form.tipo=ts.value;vf.querySelector('label').textContent=MP_VALOR_LBL[form.tipo];});
+      vi.addEventListener('input',function(){form.valor=vi.value;});
+      var bi=inpEl('text','Ej: Bancolombia',form.banco||'');bi.addEventListener('input',function(){form.banco=bi.value;});
+      var hi=inpEl('text','Nombre del titular',form.titular||'');hi.addEventListener('input',function(){form.titular=hi.value;});
+      var ni=inpEl('text','Ej: cuenta de ahorros',form.nota||'');ni.addEventListener('input',function(){form.nota=ni.value;});
+      w.appendChild(fldEl('Tipo',ts));w.appendChild(vf);w.appendChild(fldEl('Banco (opcional)',bi));w.appendChild(fldEl('Titular (opcional)',hi));w.appendChild(fldEl('Nota (opcional)',ni));
+      var r=el('div',null,{display:'flex',gap:'8px'},null);
+      var cb=btnEl('bh','Cancelar',function(){edit=null;err='';render();});cb.style.flex='1';
+      var sb=btnEl('ba',guardando?'Guardando…':'Guardar',function(){
+        if(guardando)return;
+        if(!String(form.valor||'').trim()){err='Escribe la llave o el número.';render();return;}
+        var m=mpLimpiar(form),ms;
+        if(edit==='nuevo')ms=d.medios.concat([m]);
+        else ms=d.medios.map(function(x){return x.id===edit?m:x;});
+        guardar({medios:ms},function(){edit=null;});
+      });sb.style.flex='2';if(guardando)sb.disabled=true;
+      r.appendChild(cb);r.appendChild(sb);w.appendChild(r);
+      return w;
+    }
+    function render(){
+      card.innerHTML='';
+      var hdr=el('div',null,{display:'flex',justifyContent:'space-between',alignItems:'center',cursor:'pointer'},null);
+      hdr.appendChild(el('div','sec-title',{marginBottom:'0'},'💳 Cómo quiero recibir mis pagos'));
+      hdr.appendChild(el('div',null,{color:'var(--mut)',fontSize:'11px'},abierto?'▾':'▸'));
+      hdr.addEventListener('click',function(){if(guardando)return;abierto=!abierto;if(abierto)usoAccion('ver_medios_pago',true);render();});
+      card.appendChild(hdr);
+      if(estado==='cargando'){card.appendChild(el('div',null,{fontSize:'12px',color:'var(--mut)',marginTop:'6px'},'Cargando…'));return;}
+      if(estado==='error'){card.appendChild(el('div',null,{fontSize:'12px',color:'var(--mut)',marginTop:'6px'},'No se pudo cargar esta sección. Recarga la página para intentarlo de nuevo.'));return;}
+      var ms=ordenados(),i;
+      var pend=d.actualizado_por==='socio'&&d.confirmado===false;
+      if(!abierto){
+        var res=ms.length?('⭐ '+mpTipoLbl(ms[0].tipo)+(ms[0].banco?' · '+ms[0].banco:'')+' · '+ms[0].valor):'Cuéntanos dónde quieres recibir tus giros (Bre-B, Nequi, cuenta…).';
+        card.appendChild(el('div',null,{fontSize:'12px',color:'var(--mut)',marginTop:'6px',wordBreak:'break-word'},res));
+        if(pend)card.appendChild(el('div',null,{fontSize:'11px',color:'var(--acc)',marginTop:'4px'},'⏳ Julián aún no confirma tu último cambio.'));
+        return;
+      }
+      var stx=el('div',null,{fontSize:'11px',marginTop:'8px',marginBottom:'8px',color:pend?'var(--acc)':'var(--grn)'},null);stx.setAttribute('data-mp-estado',pend?'pendiente':'confirmado');
+      if(ms.length||d.nota_proximos){stx.textContent=pend?'⏳ Julián revisará tu cambio antes del próximo giro.':'✅ Confirmado por Julián.';card.appendChild(stx);}
+      else card.appendChild(el('div',null,{fontSize:'12px',color:'var(--mut)',margin:'8px 0'},'Aún no has registrado cómo quieres recibir tus pagos.'));
+      for(i=0;i<ms.length;i++){
+        (function(m){
+          var pref=m.id===d.preferido;
+          if(edit===m.id){card.appendChild(formEl());return;}
+          var r=el('div',null,{border:'2px solid '+(pref?'var(--acc)':'var(--bor)'),borderRadius:'10px',padding:'10px',marginBottom:'8px'},null);r.setAttribute('data-mp-id',m.id);
+          r.appendChild(el('div',null,{fontSize:'12px',fontWeight:'700',color:pref?'var(--acc)':'var(--mut)'},(pref?'⭐ Preferido · ':'')+mpTipoLbl(m.tipo)+(m.banco?' · '+m.banco:'')));
+          r.appendChild(el('div','mn',{fontSize:'15px',fontWeight:'700',marginTop:'2px',wordBreak:'break-all'},m.valor));
+          var ex=[m.titular?'Titular: '+m.titular:'',m.nota].filter(Boolean).join(' · ');
+          if(ex)r.appendChild(el('div',null,{fontSize:'11px',color:'var(--mut)',marginTop:'2px'},ex));
+          var br=el('div',null,{display:'flex',gap:'6px',flexWrap:'wrap',marginTop:'8px'},null);
+          function b(cls,t,fn){var x=btnEl(cls,t,fn);x.style.fontSize='12px';x.style.minHeight='34px';x.style.padding='0 10px';if(guardando)x.disabled=true;br.appendChild(x);}
+          b('bh','✏️ Editar',function(){edit=m.id;form={id:m.id,tipo:m.tipo,valor:m.valor,banco:m.banco,titular:m.titular,nota:m.nota};confDel=null;err='';render();});
+          if(!pref)b('bh','⭐ Preferido',function(){guardar({preferido:m.id});});
+          if(confDel===m.id){b('bh','No',function(){confDel=null;render();});b('ba','Sí, quitar',function(){guardar({medios:d.medios.filter(function(x){return x.id!==m.id;})},function(){confDel=null;});});}
+          else b('bh','🗑 Quitar',function(){confDel=m.id;render();});
+          r.appendChild(br);card.appendChild(r);
+        })(ms[i]);
+      }
+      if(edit==='nuevo')card.appendChild(formEl());
+      else if(edit===null&&ms.length<MP_MAX){var ab=btnEl('bh','+ Agregar medio de pago',function(){edit='nuevo';form={tipo:'nequi'};confDel=null;err='';render();});ab.style.width='100%';ab.style.fontSize='13px';ab.style.marginBottom='10px';if(guardando)ab.disabled=true;card.appendChild(ab);}
+      // Nota para los próximos pagos (p. ej. "este mes a la cuenta de mi esposa").
+      var ta=document.createElement('textarea');ta.maxLength=MP_NOTA_MAX;ta.rows=2;ta.value=nota;ta.placeholder='Ej: el próximo giro envíalo a mi Nequi';
+      ta.style.cssText='width:100%;background:var(--c2);border:1px solid var(--bor);border-radius:8px;color:var(--txt);font-family:inherit;font-size:14px;padding:10px 12px;resize:vertical;outline:none';
+      var nb=btnEl('bh',guardando?'Guardando…':'Guardar nota',function(){if(guardando||!notaSucia)return;guardar({nota_proximos:nota},function(){notaSucia=false;});});
+      nb.style.width='100%';nb.style.fontSize='12px';nb.style.marginTop='6px';nb.disabled=guardando||!notaSucia;
+      ta.addEventListener('input',function(){nota=ta.value.slice(0,MP_NOTA_MAX);notaSucia=nota.trim()!==(d.nota_proximos||'');nb.disabled=guardando||!notaSucia;});
+      var nf=el('div','fld',{marginBottom:'0'},null);nf.appendChild(el('label',null,null,'Nota para los próximos pagos'));nf.appendChild(ta);nf.appendChild(nb);
+      card.appendChild(nf);
+      if(err)card.appendChild(el('div','err-sm',{marginTop:'8px',marginBottom:'0'},err));
+    }
+    render();cargar();
+    return card;
   }
 
   // ── Buzón "💬 ¿Qué mejorarías?" → comentarios/{id} (solo crear; el admin los lee en index.html) ──
