@@ -5476,12 +5476,18 @@ function getAlerts() {
     else if (diff <= 3) a = {type:'pronto', msg:'En ' + diff + ' días (día ' + l.dia + ') — ' + quien, color:'var(--blu)', icon:'🔵'};
     else a = {type:'futuro', msg:'Día ' + l.dia + ' — ' + quien, color:'var(--mut)', icon:'⚪'};
     a.loan = l; a.periodo = it.periodo; a.monto = it.monto; a.arrastre = it.arrastre; a.adelantada = it.adelantada;
+    // Requiere acción: vencido, hoy, arrastrada o cuota de cierre de traspaso/regalo. El resto
+    // (días futuros del mes) va a "Próximos" en gris y no suma al número de la campana.
+    a.cierre = l.status === 'paid';
+    a.accion = a.type === 'vencido' || a.type === 'hoy' || a.arrastre || a.cierre;
+    if (!a.accion) { a.color = 'var(--mut)'; a.icon = '⚪'; }
     alerts.push(a);
   }
   var order = {vencido:0, hoy:1, manana:2, pronto:3, futuro:4};
-  alerts.sort(function(a,b){ return (order[a.type]-order[b.type]) || (a.periodo < b.periodo ? -1 : a.periodo > b.periodo ? 1 : 0) || (a.loan.dia - b.loan.dia); });
+  alerts.sort(function(a,b){ return ((b.accion?1:0)-(a.accion?1:0)) || (order[a.type]-order[b.type]) || (a.periodo < b.periodo ? -1 : a.periodo > b.periodo ? 1 : 0) || (a.loan.dia - b.loan.dia); });
   return alerts;
 }
+function alertasAccion(){return getAlerts().filter(function(a){return a.accion;});}
 
 function showAlertsModal() {
   var alerts = getAlerts();
@@ -5491,8 +5497,21 @@ function showAlertsModal() {
   h2.textContent = '🔔 Alertas';
   hdr.appendChild(h2); hdr.appendChild(BTN('bh','✕',closeModal,null));
   m.appendChild(hdr);
+  // Encabezado: lo que requiere acción (mismo número que la campana) y los próximos del mes.
+  var scp = solicitudesCorreoPendientes(), si, mpc0 = mediosCambiados();
+  var acc = alerts.filter(function(a){ return a.accion; }), prox = alerts.filter(function(a){ return !a.accion; });
+  var totAcc = 0, totProx = 0, ti;
+  for (ti = 0; ti < acc.length; ti++) totAcc += acc[ti].monto;
+  for (ti = 0; ti < prox.length; ti++) totProx += prox[ti].monto;
+  var nAcc = acc.length + scp.length + mpc0.length;
+  var hd1 = D(null, {fontSize:'13px', fontWeight:'700', color:nAcc ? 'var(--red)' : 'var(--grn)'}, null);
+  hd1.textContent = nAcc + ' requiere' + (nAcc !== 1 ? 'n' : '') + ' atención · ' + COP(totAcc);
+  hd1.setAttribute('data-alertas-accion', String(nAcc));
+  var hd2 = D(null, {fontSize:'12px', color:'var(--mut)', marginTop:'2px', marginBottom:'14px'}, null);
+  hd2.textContent = 'Próximos este mes: ' + prox.length + ' · ' + COP(totProx);
+  hd2.setAttribute('data-alertas-proximos', String(prox.length));
+  m.appendChild(hd1); m.appendChild(hd2);
   // Socios que pidieron cambiar su correo desde el portal.
-  var scp = solicitudesCorreoPendientes(), si;
   for (si = 0; si < scp.length; si++) {
     (function(it) {
       var bx = D(null, {background:'var(--c2)', borderLeft:'4px solid var(--blu)', borderRadius:'8px', padding:'12px', marginBottom:'8px', cursor:'pointer'}, null);
@@ -5517,20 +5536,23 @@ function showAlertsModal() {
       m.appendChild(bx);
     })(mpc[mi]);
   }
-  if (alerts.length === 0) {
-    var ok = D(null, {textAlign:'center', padding:'24px', color:'var(--grn)', fontSize:'15px'}, null);
-    ok.textContent = (mpc.length || scp.length) ? '✅ Sin cobros pendientes' : '✅ Sin cobros pendientes este mes';
+  if (acc.length === 0 && !mpc.length && !scp.length) {
+    var ok = D(null, {textAlign:'center', padding:'16px', color:'var(--grn)', fontSize:'15px'}, null);
+    ok.textContent = '✅ Nada requiere atención';
     m.appendChild(ok);
-  } else {
-    var sub = D(null, {fontSize:'12px', color:'var(--mut)', marginBottom:'14px'}, null);
-    var totAl = 0, ta; for (ta = 0; ta < alerts.length; ta++) totAl += alerts[ta].monto;
-    sub.textContent = alerts.length + ' cobro' + (alerts.length!==1?'s':'') + ' pendiente' + (alerts.length!==1?'s':'') + ' · ' + COP(totAl) + ' (igual que Cobros)';
-    sub.setAttribute('data-alertas-resumen', String(alerts.length));
-    m.appendChild(sub);
-    var i;
+  }
+  if (alerts.length > 0) {
+    var i, proxHdr = false;
     for (i = 0; i < alerts.length; i++) {
       (function(al) {
-        var box = D(null, {background:'var(--c2)', borderLeft:'4px solid '+al.color, borderRadius:'8px', padding:'12px', marginBottom:'8px', cursor:'pointer'}, null);
+        if (!al.accion && !proxHdr) {
+          proxHdr = true;
+          var ph = D(null, {fontSize:'11px', color:'var(--mut)', textTransform:'uppercase', letterSpacing:'1px', margin:'14px 0 8px', paddingTop:'10px', borderTop:'1px solid var(--bor)'}, null);
+          ph.textContent = 'Próximos'; ph.setAttribute('data-alertas-seccion', 'proximos');
+          m.appendChild(ph);
+        }
+        var box = D(null, {background:'var(--c2)', borderLeft:'4px solid '+al.color, borderRadius:'8px', padding:'12px', marginBottom:'8px', cursor:'pointer', opacity:al.accion ? '1' : '.75'}, null);
+        box.setAttribute('data-alerta-cobro', al.accion ? 'accion' : 'proximo');
         var top = D(null, {display:'flex', justifyContent:'space-between', alignItems:'center'}, null);
         var lft = D(null, null, null);
         var ic = S(null, {fontSize:'16px', marginRight:'6px'}, null); ic.textContent = al.icon;
@@ -6236,8 +6258,9 @@ function pintarCampana(){
   var alBtn=document.getElementById('btn-alerts');
   if(!alBtn)return;
   var als=getAlerts();
-  // Cobros: TODAS las cuotas pendientes de Cobros (mismo número que "Pendientes acumulados").
-  var n=als.length+mediosCambiados().length+solicitudesCorreoPendientes().length;
+  // Solo lo que requiere acción (vencido, hoy, arrastradas, cuotas de cierre) + medios + correos.
+  // Los próximos cobros del mes se ven en el modal pero no suman.
+  var n=als.filter(function(a){return a.accion;}).length+mediosCambiados().length+solicitudesCorreoPendientes().length;
   alBtn.textContent=n>0?'🔔 '+n:'🔔';
 }
 
