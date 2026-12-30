@@ -392,6 +392,94 @@ function cuotaCierreLbl(l,mk){
   var r=rangoCuotasCierre(l),q=l.cierre_tipo==='regalo'?'regalo':'traspaso';
   return (mk===r.hasta?'Última cuota':'Cuota')+' · antes del '+q;
 }
+// ── Préstamos nuevos del mes: activos que aún no se cobran (empezaron este mes; primer cobro el siguiente) ──
+function esNuevoDelMes(l){return !!l&&l.status==='active'&&!isCollectable(l);}
+function primerCobroMk(l){return l.mes_comienzo?nextMk(l.mes_comienzo):CURR_MK;}
+function primerCobroLbl(l){var pm=primerCobroMk(l),mn=mesNombreLargo(pm);return '🆕 Nuevo · primer cobro '+mn.charAt(0).toUpperCase()+mn.slice(1)+' '+pm.split('-')[0];}
+// Cuotas que se cobran en 'mk': activos cobrables en 'mk' que no vencieron antes de 'mk', más la
+// cuota de cierre de un traspaso/regalo (cuotaCierrePendienteEn). Para el mes actual NO se mira el
+// vencimiento (un activo vencido sin cerrar se sigue cobrando, igual que en Cobros/Resumen).
+function cobraEnMes(l,mk){
+  if(l.status==='active'){
+    if(!isCollectableFor(l,mk))return false;
+    if(mk===CURR_MK)return true;
+    var fin=loanEndMk(l);return !fin||fin>=mk;
+  }
+  return cuotaCierrePendienteEn(l,mk);
+}
+// Ganancia y costo socios del próximo mes = los del mes actual + los que empiezan a cobrar − los
+// que dejan de cobrar (vencen este mes, ya vencieron sin cerrar, o se cerraron).
+// {mk, next, nowIP, nowIS, entran:[{loan,ip,is,motivo}], salen:[...], estIP, estIS}
+function proyeccionProximoMes(){
+  var nx=nextMk(CURR_MK),r={mk:CURR_MK,next:nx,nowIP:0,nowIS:0,entran:[],salen:[],estIP:0,estIS:0},i;
+  for(i=0;i<ST.loans.length;i++){
+    var l=ST.loans[i],ahora=cobraEnMes(l,CURR_MK),luego=cobraEnMes(l,nx),ip=IPc(l),is=ISc(l);
+    if(ahora){r.nowIP+=ip;r.nowIS+=is;}
+    if(luego){r.estIP+=ip;r.estIS+=is;}
+    if(luego&&!ahora)r.entran.push({loan:l,ip:ip,is:is,motivo:l.status==='active'?primerCobroLbl(l):'Cuota antes del '+(l.cierre_tipo==='regalo'?'regalo':'traspaso')});
+    else if(ahora&&!luego){
+      var fin=loanEndMk(l),mot=l.status!=='active'?(esRegaloEntregado(l)?'🎁 Entregado como regalo':'🔁 Cerrado por traspaso'):(fin===CURR_MK?'⏹ Vence este mes':'⚠️ Ya venció ('+(l.mes_fin||'')+' '+(l.año||'')+'), sin cerrar');
+      r.salen.push({loan:l,ip:ip,is:is,motivo:mot});
+    }
+  }
+  var ord=function(a,b){return a.loan.dia-b.loan.dia;};r.entran.sort(ord);r.salen.sort(ord);
+  return r;
+}
+// "A girar este mes" de un socio: interés del socio de sus cuotas que se cobran este mes (sin los
+// nuevos, que aún no se cobran, ni las arrastradas de meses anteriores). girado = las que ya tienen giro.
+function aGirarSocioMes(name){
+  var r={total:0,girado:0,n:0,nuevos:0,nuevosIS:0},i;
+  for(i=0;i<ST.loans.length;i++){
+    var l=ST.loans[i];if(l.socio!==name)continue;
+    if(esNuevoDelMes(l)){r.nuevos++;r.nuevosIS+=ISc(l);continue;}
+    if(!cobraEnMes(l,CURR_MK)||!cuotaGeneraInteresSocio(l,CURR_MK))continue;
+    var m=Math.round(ISc(l));r.total+=m;r.n++;
+    if(giroDeCuota(l.id,CURR_MK))r.girado+=m;
+  }
+  return r;
+}
+function showProyeccionModal(){
+  var p=proyeccionProximoMes(),nm=mesTitulo(p.next);
+  var m=D('modal',{maxWidth:'520px'},null);
+  var hdr=D(null,{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:'6px'},null);
+  var h2=document.createElement('h2');h2.style.cssText='color:var(--acc);font-size:17px';h2.textContent='📈 '+nm+' · estimado';
+  hdr.appendChild(h2);hdr.appendChild(BTN('bh','✕',closeModal,null));m.appendChild(hdr);
+  var sub=D(null,{fontSize:'11px',color:'var(--mut)',marginBottom:'12px',lineHeight:'1.5'},null);
+  sub.textContent='Mes actual + préstamos que empiezan a cobrar − los que dejan de cobrar. No incluye préstamos que se creen o se cierren de aquí en adelante.';m.appendChild(sub);
+  var tb=D(null,{display:'grid',gridTemplateColumns:'1fr auto auto',gap:'6px 12px',fontSize:'12px',background:'var(--c2)',borderRadius:'10px',padding:'10px 12px',marginBottom:'12px'},null);
+  function cel(t,css){var d=D(null,css||null,null);d.textContent=t;tb.appendChild(d);}
+  function sum(a,f){var t=0;for(var i=0;i<a.length;i++)t+=a[i][f];return t;}
+  var bold={fontWeight:'700'},num={textAlign:'right',fontFamily:'Courier New,monospace'};
+  cel('',null);cel('Ganancia',{textAlign:'right',color:'var(--grn)',fontWeight:'700'});cel('Costo socios',{textAlign:'right',color:'var(--red)',fontWeight:'700'});
+  cel(mesTitulo(p.mk)+' (actual)',null);cel(COP(p.nowIP),num);cel(COP(p.nowIS),num);
+  cel('+ Empiezan a cobrar ('+p.entran.length+')',{color:'var(--grn)'});cel('+'+COP(sum(p.entran,'ip')),num);cel('+'+COP(sum(p.entran,'is')),num);
+  cel('− Dejan de cobrar ('+p.salen.length+')',{color:'var(--red)'});cel('−'+COP(sum(p.salen,'ip')),num);cel('−'+COP(sum(p.salen,'is')),num);
+  cel('= '+nm+' (estimado)',bold);cel(COP(p.estIP),{textAlign:'right',fontFamily:'Courier New,monospace',fontWeight:'700',color:'var(--grn)'});cel(COP(p.estIS),{textAlign:'right',fontFamily:'Courier New,monospace',fontWeight:'700',color:'var(--red)'});
+  m.appendChild(tb);
+  function lista(tit,items,signo,color){
+    var t=D(null,{fontSize:'11px',color:color,textTransform:'uppercase',letterSpacing:'1px',margin:'4px 0 6px',fontWeight:'700'},null);t.textContent=tit+' ('+items.length+')';m.appendChild(t);
+    if(!items.length){var n=D(null,{fontSize:'12px',color:'var(--mut)',fontStyle:'italic',marginBottom:'10px'},null);n.textContent='Ninguno';m.appendChild(n);return;}
+    var bx=D(null,{marginBottom:'12px'},null);
+    for(var i=0;i<items.length;i++){
+      (function(it){
+        var r=D(null,{display:'flex',justifyContent:'space-between',gap:'8px',padding:'6px 0',borderTop:'1px solid var(--bor)',fontSize:'12px',cursor:'pointer'},null);
+        r.addEventListener('click',function(){showLoanDetail(it.loan.id);});
+        var l=D(null,{flex:'1',minWidth:'0'},null);
+        var l1=D(null,{fontWeight:'700'},null);l1.textContent=(it.loan.socio||'—')+' · '+(it.loan.responsable||'—');
+        var l2=D(null,{fontSize:'11px',color:'var(--mut)'},null);l2.textContent='Día '+it.loan.dia+' · '+COP(montoCOP(it.loan))+' · '+it.motivo;
+        l.appendChild(l1);l.appendChild(l2);
+        var v=D(null,{textAlign:'right',whiteSpace:'nowrap'},null);
+        var v1=D('mn',{fontWeight:'700',color:'var(--grn)'},null);v1.textContent=signo+COP(it.ip);
+        var v2=D('mn',{fontSize:'11px',color:'var(--red)'},null);v2.textContent=it.is>0?signo+COP(it.is)+' socio':'directo';
+        v.appendChild(v1);v.appendChild(v2);r.appendChild(l);r.appendChild(v);bx.appendChild(r);
+      })(items[i]);
+    }
+    m.appendChild(bx);
+  }
+  lista('+ Empiezan a cobrar en '+nm,p.entran,'+','var(--grn)');
+  lista('− Dejan de cobrar',p.salen,'−','var(--red)');
+  showModal(m);
+}
 // Préstamos ya cerrados así cuyo mes de cierre ya se archivó SIN arrastrar esa cuota (cierres hechos
 // antes de este arreglo): se agrega la cuota arrastrada que faltó. Solo cuotas sin pago del cliente
 // (con pago y sin arrastre, el cierre de mes ya la dio por resuelta) y desde GIROS_DESDE. Idempotente;
@@ -4137,9 +4225,12 @@ function vDashboard(){
   var moraKpi=bigKpi('En mora',String(mora),'var(--red)',mora===0?'Al día ✓':mora+' sin pagar hoy','⚠️');
   if(mora===0){moraKpi.style.borderColor='var(--c-suc-bor2)';moraKpi.querySelector('.mn').style.color='var(--grn)';}
   kg2.appendChild(moraKpi);
-  kg2.appendChild(bigKpi('Exportar','>','var(--acc)','Lista visual & socios','📊'));
-  kg2.lastChild.style.cursor='pointer';
-  kg2.lastChild.addEventListener('click',function(){showExportModal('general');});
+  // 📈 Ganancia próximo mes (estimado): toca para ver el desglose. (Exportar lista visual pasó a 🗄️.)
+  var proy=proyeccionProximoMes();
+  var proyKpi=bigKpi('Ganancia próximo mes',COP(proy.estIP),'var(--grn)','Estimado '+mesNombreLargo(proy.next)+' · socios '+COP(proy.estIS),'📈');
+  proyKpi.style.cursor='pointer';proyKpi.setAttribute('data-proyeccion','1');
+  proyKpi.addEventListener('click',showProyeccionModal);
+  kg2.appendChild(proyKpi);
   w.appendChild(kg2);
   // ── 💸 Adelantos por recuperar: girados al socio y el cliente aún no paga ──
   var adls=adelantosPorRecuperar();
@@ -4270,14 +4361,14 @@ function vLoans(){
   var ss={},sc={};var socios=[],clients=[];var i;
   for(i=0;i<ST.loans.length;i++){var l=ST.loans[i];if(l.socio&&!ss[l.socio]){socios.push(l.socio);ss[l.socio]=1;}if(l.responsable&&!sc[l.responsable]){clients.push(l.responsable);sc[l.responsable]=1;}}
   socios.sort();clients.sort();
-  var srch='',fst='active',fsoc='',fcli='',freg=false; // freg: solo préstamos de regalo
+  var srch='',fst='active',fsoc='',fcli='',freg=false,fnew=false; // freg: solo regalos · fnew: nuevos este mes
   var w=D(null,null,null);var listEl=D(null,null,null);
   function renderList(){
     listEl.innerHTML='';
     var filtered=[],j;
     for(j=0;j<ST.loans.length;j++){
       var l=ST.loans[j];
-      if(fst&&l.status!==fst)continue;if(fsoc&&l.socio!==fsoc)continue;if(fcli&&l.responsable!==fcli)continue;if(freg&&!esRegalo(l))continue;
+      if(fst&&l.status!==fst)continue;if(fsoc&&l.socio!==fsoc)continue;if(fcli&&l.responsable!==fcli)continue;if(freg&&!esRegalo(l))continue;if(fnew&&!esNuevoDelMes(l))continue;
       if(srch){var q=srch.toLowerCase();if((l.socio+' '+l.responsable+' '+l.mes_fin).toLowerCase().indexOf(q)<0)continue;}
       filtered.push(l);
     }
@@ -4305,6 +4396,7 @@ function vLoans(){
         var tCliVal=S(null,{fontSize:'12px',color:'var(--mut)'},null);tCliVal.textContent=l.responsable;
         tCliRow.appendChild(tCliLbl);tCliRow.appendChild(tCliVal);
         tl.appendChild(tSocRow);tl.appendChild(tCliRow);
+        if(esNuevoDelMes(l)){var tNew=D(null,{marginTop:'4px'},null);var tNewS=S('chip-nuevo',{marginLeft:'0'},null);tNewS.textContent=primerCobroLbl(l);tNew.appendChild(tNewS);tl.appendChild(tNew);}
         var tr2=D(null,{display:'flex',gap:'6px',alignItems:'center',flexShrink:'0'},null);
         if(l.status==='active'&&paidMth(l)){var pb2=S(null,{fontSize:'10px',color:'var(--grn)',background:'var(--c-paid-bg)',padding:'2px 6px',borderRadius:'20px'},null);pb2.textContent='✓ Pagó';tr2.appendChild(pb2);}
         if(isUSD(l)){var ubL=S('tx',null,null);ubL.textContent='USD';tr2.appendChild(ubL);}
@@ -4381,6 +4473,10 @@ function vLoans(){
   var rgBtn=document.createElement('button');rgBtn.textContent='🎁 Regalos';rgBtn.className='btn';
   function updRg(){rgBtn.style.cssText='background:'+(freg?'var(--acc)':'var(--card)')+';color:'+(freg?'#000':'var(--mut)')+';border:1px solid var(--bor);padding:5px 12px;font-size:12px;border-radius:8px';}
   updRg();rgBtn.addEventListener('click',function(){freg=!freg;updRg();renderList();});stDiv.appendChild(rgBtn);
+  // Filtro "🆕 Nuevos este mes" (activos que aún no se cobran; se combina con los demás)
+  var nwBtn=document.createElement('button');nwBtn.textContent='🆕 Nuevos este mes';nwBtn.className='btn';
+  function updNw(){nwBtn.style.cssText='background:'+(fnew?'var(--acc)':'var(--card)')+';color:'+(fnew?'#000':'var(--mut)')+';border:1px solid var(--bor);padding:5px 12px;font-size:12px;border-radius:8px';}
+  updNw();nwBtn.addEventListener('click',function(){fnew=!fnew;updNw();renderList();});stDiv.appendChild(nwBtn);
   w.appendChild(stDiv);
   var soOpts=[['','Todos los socios']];for(i=0;i<socios.length;i++)soOpts.push([socios[i],socios[i]]);
   var soSel=MSEL(soOpts,'');soSel.style.flex='1';soSel.style.fontSize='12px';soSel.addEventListener('change',function(e){fsoc=e.target.value;renderList();});
@@ -4464,7 +4560,14 @@ function vSocios(){
           for(lpi=0;lpi<porGirar.length;lpi++)pendPagar+=porGirar[lpi].monto;
           for(lpi=0;lpi<st2.loans.length;lpi++){
             var ln_c=st2.loans[lpi];
+            if(esNuevoDelMes(ln_c))continue;                               // nuevo: aún no se cobra
             if(!ln_c.recibido)pendCobrar+=ISc(ln_c);                       // cliente aún no me paga
+          }
+          var agH=aGirarSocioMes(name);
+          if(agH.total>0){
+            var agEl=D(null,{fontSize:'11px',color:'var(--txt)',marginTop:'2px',fontWeight:'700'},null);agEl.setAttribute('data-a-girar','1');
+            agEl.textContent='🏦 A girar este mes: '+COP(agH.total)+(agH.girado>0?' · girado '+COP(agH.girado):'');
+            ht.appendChild(agEl);
           }
           if(pendPagar>0){
             var pp=D(null,{fontSize:'11px',color:'var(--red)',marginTop:'2px'},null);
@@ -4485,7 +4588,11 @@ function vSocios(){
           card.appendChild(D('sep',null,null));
           if(!isJulian&&!inactivo)card.appendChild(BTN('bg','🏦 Registrar giro',function(){showGiroModal(name,null);},{width:'100%',marginBottom:'8px',fontSize:'12px'}));
           if(!inactivo){
-          for(var pi3=0;pi3<st2.loans.length;pi3++){
+          // Primero los que ya se cobran; los nuevos (empezaron este mes) aparte, marcados.
+          var cobLoans=st2.loans.filter(function(x){return !esNuevoDelMes(x);}),newLoans=st2.loans.filter(esNuevoDelMes);
+          var ordLoans=cobLoans.concat(newLoans);
+          for(var pi3=0;pi3<ordLoans.length;pi3++){
+            if(pi3===cobLoans.length&&newLoans.length){var nwT=D(null,{fontSize:'11px',color:'var(--blu)',textTransform:'uppercase',letterSpacing:'1px',margin:'10px 0 2px'},null);nwT.textContent='🆕 Nuevos · aún no se cobran ('+newLoans.length+')';card.appendChild(nwT);}
             (function(ln,idx){
               var lr=D(null,{display:'flex',alignItems:'center',padding:'7px 0',borderBottom:'1px solid var(--bor)',gap:'8px'},null);
               lr.appendChild(sumCheckbox(ln.id));
@@ -4494,6 +4601,7 @@ function vSocios(){
               if(esRegalo(ln))lp1.title='Regalo · '+regaloOcasionTxt(ln.regalo);
               var lp2=S(null,{fontSize:'11px',color:'var(--mut)',marginLeft:'8px'},null);lp2.textContent=fmtDiaMesAño(ln);
               ll.appendChild(lp1);ll.appendChild(lp2);
+              if(esNuevoDelMes(ln)){var lpN=D(null,{marginTop:'3px'},null);var lpNs=S('chip-nuevo',{marginLeft:'0'},null);lpNs.textContent=primerCobroLbl(ln);lpN.appendChild(lpNs);ll.appendChild(lpN);lr.style.opacity='.75';}
               var lr2=D(null,{textAlign:'right',flexShrink:'0'},null);
               var lv1=D('mn',{fontWeight:'600'},null);lv1.textContent=COP(montoCOP(ln))+(isUSD(ln)?' ('+USD(ln.monto)+')':'');
               var lv2=D(null,{fontSize:'11px',color:isJulian?'var(--grn)':'var(--red)'},null);
@@ -4501,13 +4609,19 @@ function vSocios(){
               lr2.appendChild(lv1);lr2.appendChild(lv2);
               lr.appendChild(ll);lr.appendChild(lr2);
               card.appendChild(lr);
-            })(st2.loans[pi3],pi3);
+            })(ordLoans[pi3],pi3);
           }
           var tr2=D(null,{display:'flex',justifyContent:'space-between',padding:'8px 0 4px'},null);
-          var tl2=D(null,{color:'var(--mut)',fontSize:'13px'},null);tl2.textContent=isJulian?'Ganancia mensual directa:':'Total a pagarte:';
+          var tl2=D(null,{color:'var(--mut)',fontSize:'13px'},null);tl2.textContent=isJulian?'Ganancia mensual directa:':'🏦 A girar este mes:';
           var tv2=S('mn',{color:isJulian?'var(--grn)':'var(--red)',fontWeight:'700'},null);
-          var julianTotal=0;if(isJulian){for(var ji=0;ji<st2.loans.length;ji++)julianTotal+=IPc(st2.loans[ji]);}
-          tv2.textContent=isJulian?COP(julianTotal):COP(st2.intS);tr2.appendChild(tl2);tr2.appendChild(tv2);card.appendChild(tr2);
+          var julianTotal=0;if(isJulian){for(var ji=0;ji<cobLoans.length;ji++)julianTotal+=IPc(cobLoans[ji]);}
+          var agT=isJulian?null:aGirarSocioMes(name);
+          tv2.textContent=isJulian?COP(julianTotal):COP(agT.total);tr2.appendChild(tl2);tr2.appendChild(tv2);card.appendChild(tr2);
+          if(!isJulian){
+            var agS=D(null,{fontSize:'11px',color:'var(--mut)',paddingBottom:'4px',lineHeight:'1.5'},null);
+            agS.textContent=agT.n+' cuota'+(agT.n!==1?'s':'')+' que se cobran este mes'+(agT.girado>0?' · ya girado '+COP(agT.girado)+' · falta '+COP(agT.total-agT.girado):'')+(newLoans.length?' · sin '+(newLoans.length===1?'el nuevo':'los '+newLoans.length+' nuevos')+' (con ellos: '+COP(st2.intS)+'/mes)':'');
+            card.appendChild(agS);
+          }
           card.appendChild(D('sep',null,null));
           } // fin préstamos activos (no aplica a socios inactivos)
           // ── Préstamos finalizados (historial) — nunca nombra al cliente ni al socio entrante ──
@@ -4935,6 +5049,8 @@ function showBackupModal(){
   m.appendChild(bkInput);
   bkBtns.appendChild(BTN('bb','📂 Importar backup',function(){bkInput.click();},{flex:'1'}));
   m.appendChild(bkBtns);
+  // Antes era la tarjeta "Exportar · Lista visual & socios" de Resumen
+  m.appendChild(BTN('bb','📊 Exportar lista visual & socios',function(){closeModal();showExportModal('general');},{width:'100%',marginBottom:'10px'}));
   var note=D(null,{fontSize:'10px',color:'var(--mut)',lineHeight:'1.5'},null);
   note.textContent='⚠️ El CSV incluye todos los préstamos (activos, pagados y archivados). La importación reemplaza todos los datos actuales.';
   m.appendChild(note);

@@ -26,7 +26,7 @@ Los préstamos generan interés mensual cobrado al cliente (`int_socio + int_pro
 | Pestaña | Función |
 |---------|---------|
 | **Cobros** | Vista del mes agrupada por día de cobro (acordeones). Pago rápido/por grupo, toggle "Cobré", botón "🏦 Pagué socio" (abre el modal de giro), sumador temporal, mensaje multi-día. Sección "📦 Pendientes del mes anterior" (cuotas arrastradas) y aviso "Cobrado sin girar hace más de 3 días". Los préstamos que aún no se cobran (`!isCollectable`) se ven en su día como tarjeta atenuada "🆕 Nuevo" (ver `vCobros` en "Traspasos y cierre de préstamos"). |
-| **Resumen** | Dashboard ejecutivo: capital activo, ganancia mensual, mora, KPIs, "💸 Adelantos por recuperar", gráfico histórico SVG (últimos 6 meses), preferencias, backup Google Drive, "Nuevo mes" (cierre mensual). |
+| **Resumen** | Dashboard ejecutivo: capital activo, ganancia mensual, mora, "📈 Ganancia próximo mes" (estimado, ver "Próximo mes y préstamos nuevos"), KPIs, "💸 Adelantos por recuperar", gráfico histórico SVG (últimos 6 meses), preferencias, backup Google Drive, "Nuevo mes" (cierre mensual). |
 | **Préstamos** | Lista completa (activos + cerrados) con búsqueda y filtros. Cada fila abre `showLoanDetail`: historial de pagos, registrar pago (con periodo), Actualizar/Extender (plazo, mes de inicio, socio, tasas) y cerrar préstamo. |
 | **Socios** | Botón "+ Nuevo socio" arriba (solo admin, `showNuevoSocio`; ver "Alta de socios" en Firebase) y "🎁 Regalar préstamo" (`showRegalarPrestamo`; ver "Préstamos de regalo"), y "📊 Uso del portal" (`showUsoPortal`; ver "Uso del portal, comentarios y cambio de correo"). En cada tarjeta, "✉️ Cambiar correo" (`showCambiarCorreo`) y, si no tiene préstamos ni giros, "🗑 Eliminar socio" (`showEliminarSocio`). Por socio: capital, interés mensual, préstamos, finalizados, sección **Giros** por mes, historial mensual (`ST.snapshots`), botón "🏦 Registrar giro", imagen paginada para WhatsApp. Aviso "Cobrado sin girar" arriba. Los socios inactivos van al final en una sección plegada (ver "Socios inactivos"). |
 | **Clientes** | Por cliente/responsable: préstamos activos, cuota total mensual. Imagen paginada (10 filas/página) con estado de cuenta. |
@@ -234,6 +234,14 @@ Cada pago a un socio se registra como un **giro**. Arranca en **octubre de 2026*
   - Al tocar cada número se ve la lista (día, periodo o fecha de cierre y capital), sin nombres de clientes.
 
 ---
+
+## Próximo mes y préstamos nuevos
+
+- **Nuevo del mes** (`esNuevoDelMes(l)` = activo y `!isCollectable`; `primerCobroMk`, `primerCobroLbl` → "🆕 Nuevo · primer cobro Enero 2027").
+- **Cuotas de un mes** (`cobraEnMes(l, mk)`): activo cobrable en `mk` (para meses futuros, además que no haya vencido antes de `mk`; en el mes actual un vencido sin cerrar se sigue cobrando, como en Cobros) o cuota de cierre de traspaso/regalo (`cuotaCierrePendienteEn`).
+- **Resumen → "📈 Ganancia próximo mes"** (reemplaza la tarjeta "Exportar · Lista visual & socios", que pasó a 🗄️ como botón "📊 Exportar lista visual & socios" → `showExportModal('general')`): `proyeccionProximoMes()` compara `cobraEnMes(l, CURR_MK)` con `cobraEnMes(l, nextMk(CURR_MK))`. Mes actual (= "Ganancia mes") + los que **empiezan a cobrar** (nuevos de este mes, y cuotas de cierre del mes siguiente) − los que **dejan de cobrar** (vencen este mes, ya vencieron sin cerrar, o se cerraron por traspaso/regalo) = estimado, para la ganancia (`IPc`) y el costo socios (`ISc`). La tarjeta muestra el estimado de ganancia y el de socios; al tocarla, `showProyeccionModal` muestra la tabla y las dos listas (socio · cliente · día · capital · motivo; cada fila abre el préstamo). No anticipa préstamos que se creen o cierren después.
+- **Préstamos** (`vLoans`): chip "🆕 Nuevo · primer cobro <Mes AAAA>" bajo el cliente y filtro **"🆕 Nuevos este mes"** (se combina con Activos/Pagados/Todos, Regalos, socio y cliente).
+- **Socios** (tarjeta, no JULIAN): en el encabezado "🏦 A girar este mes: $X · girado $Y" (`aGirarSocioMes(name)`: `ISc` de sus cuotas con `cobraEnMes(l, CURR_MK)` y `cuotaGeneraInteresSocio`, sin nuevos ni arrastradas de meses anteriores; girado = las que tienen giro vigente). "📥 Por cobrar antes de pagar" ya no cuenta los nuevos. Al abrirla, los nuevos van al final bajo "🆕 Nuevos · aún no se cobran (N)" con su chip; abajo "🏦 A girar este mes" (antes "Total a pagarte", que sumaba también los nuevos) con cuántas cuotas, cuánto falta y el total con los nuevos. JULIAN: "Ganancia mensual directa" solo de los que ya se cobran. El "−$X/mes" del encabezado sigue siendo el total de todos los activos.
 
 ## Préstamos de regalo
 
