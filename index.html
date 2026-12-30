@@ -4014,9 +4014,9 @@ function vCobros(){
   // ── Banner de pendientes acumulados (todos los días del mes, misma lógica pend/done: !paidMth) ──
   // pendGroups se llena en el loop de grupos; "Ver todos" expande cada día con pendientes y hace scroll.
   var pendGroups=[];
-  var accPendTot=0,accPendCnt=0,api;
-  for(api=0;api<active.length;api++){if(!paidMth(active[api])){accPendTot+=IMc(active[api]);accPendCnt++;}}
-  accPendTot+=arrTotalPend;accPendCnt+=arrCountPend; // incluye cuotas arrastradas sin cobrar
+  // Misma fuente que la campana (cobrosPendientes): mes actual sin pago + cuotas arrastradas sin cobrar.
+  var accPend=cobrosPendientes(),accPendTot=0,accPendCnt=accPend.length,api;
+  for(api=0;api<accPend.length;api++)accPendTot+=accPend[api].monto;
   if(accPendCnt>0){
     var pbn=D(null,{display:'flex',alignItems:'center',justifyContent:'space-between',gap:'10px',background:'var(--c-danger-bg)',border:'1px solid var(--red)',borderRadius:'10px',padding:'10px 12px',marginBottom:'14px'},null);
     var pbnL=D(null,{flex:'1',minWidth:'0'},null);
@@ -5443,35 +5443,43 @@ function vMiCuenta(){return D(null,null,null);}
 // ── VIEW: CLIENTES ──
 
 // ── ALERTS SYSTEM ──
-function getAlerts() {
-  var alerts = [], i, l;
-  var active = [];
-  for (i = 0; i < ST.loans.length; i++) { if (ST.loans[i].status === 'active') active.push(ST.loans[i]); }
-  // Reuse module-level TODAY/TODAY_DIA instead of creating a new Date() on every call
-  for (i = 0; i < active.length; i++) {
-    l = active[i];
-    if (paidMth(l)) continue;
-    var diff = l.dia - TODAY_DIA;
-    // Vence HOY
-    if (diff === 0) {
-      alerts.push({type:'hoy', loan:l, msg:'HOY — Cobrar a '+l.responsable+': '+COP(IMc(l)), color:'var(--acc)', icon:'🔴'});
-    }
-    // Vence mañana
-    else if (diff === 1) {
-      alerts.push({type:'manana', loan:l, msg:'MAÑANA día '+l.dia+' — '+l.responsable+': '+COP(IMc(l)), color:'var(--c-amber-txt)', icon:'🟡'});
-    }
-    // Vence en 2-3 días
-    else if (diff >= 2 && diff <= 3) {
-      alerts.push({type:'pronto', loan:l, msg:'En '+diff+' días (día '+l.dia+') — '+l.responsable+': '+COP(IMc(l)), color:'var(--blu)', icon:'🔵'});
-    }
-    // Vencido (dia < hoy, sin pago)
-    else if (diff < 0) {
-      alerts.push({type:'vencido', loan:l, msg:'VENCIDO hace '+Math.abs(diff)+' día'+(Math.abs(diff)!==1?'s':'')+' — '+l.responsable+': '+COP(IMc(l)), color:'var(--red)', icon:'⚠️'});
+// ── Cuotas pendientes de cobro: MISMO criterio que Cobros (vCobros) ──
+// Mes actual: activos ya cobrables (isCollectable; los nuevos del mes no) + cerrados por traspaso/regalo
+// con su cuota de este mes aún suya (cuotaCierrePendienteEn), sin pago del periodo (paidMth). Más las
+// cuotas arrastradas sin cobrar (cuotasSinResolver sin pago de ese periodo). Un adelanto al socio NO
+// es un cobro: la cuota sigue pendiente del cliente (adelantada:true). Fuente única de la campana, del
+// banner "Pendientes acumulados" de Cobros y del total de la campana.
+function cobrosPendientes(){
+  var out=[],i,j,l;
+  for(i=0;i<ST.loans.length;i++){
+    l=ST.loans[i];
+    var delMes=(l.status==='active'&&isCollectable(l))||(l.status==='paid'&&cuotaCierrePendienteEn(l,CURR_MK));
+    if(delMes&&!paidMth(l))out.push({loan:l,periodo:CURR_MK,arrastre:false,monto:IMc(l),adelantada:cuotaEstadoCobros(l,CURR_MK)==='adelantada'});
+    var sr=cuotasSinResolver(l);
+    for(j=0;j<sr.length;j++){
+      if(!hasPagoForPeriodo(l,sr[j].periodo))out.push({loan:l,periodo:sr[j].periodo,arrastre:true,monto:IMc(l),adelantada:cuotaEstadoCobros(l,sr[j].periodo)==='adelantada'});
     }
   }
-  // Sort: vencido first, hoy, manana, pronto
-  var order = {vencido:0, hoy:1, manana:2, pronto:3};
-  alerts.sort(function(a,b){ return (order[a.type]||9)-(order[b.type]||9); });
+  return out;
+}
+// Alertas de la campana = cobrosPendientes() con su urgencia (vencido/hoy/mañana/pronto/futuro).
+function getAlerts() {
+  var pend = cobrosPendientes(), alerts = [], i;
+  for (i = 0; i < pend.length; i++) {
+    var it = pend[i], l = it.loan, diff = l.dia - TODAY_DIA;
+    var extra = (it.adelantada ? ' · 💸 adelantada al socio' : '') + (cuotaCierreLbl(l, it.periodo) ? ' · ' + cuotaCierreLbl(l, it.periodo) : '');
+    var quien = l.responsable + ': ' + COP(it.monto) + extra, a;
+    if (it.arrastre) a = {type:'vencido', msg:'PENDIENTE de ' + mesNombreLargo(it.periodo) + ' (día ' + l.dia + ') — ' + quien, color:'var(--red)', icon:'⚠️'};
+    else if (diff < 0) a = {type:'vencido', msg:'VENCIDO hace ' + Math.abs(diff) + ' día' + (Math.abs(diff) !== 1 ? 's' : '') + ' — ' + quien, color:'var(--red)', icon:'⚠️'};
+    else if (diff === 0) a = {type:'hoy', msg:'HOY — Cobrar a ' + quien, color:'var(--acc)', icon:'🔴'};
+    else if (diff === 1) a = {type:'manana', msg:'MAÑANA día ' + l.dia + ' — ' + quien, color:'var(--c-amber-txt)', icon:'🟡'};
+    else if (diff <= 3) a = {type:'pronto', msg:'En ' + diff + ' días (día ' + l.dia + ') — ' + quien, color:'var(--blu)', icon:'🔵'};
+    else a = {type:'futuro', msg:'Día ' + l.dia + ' — ' + quien, color:'var(--mut)', icon:'⚪'};
+    a.loan = l; a.periodo = it.periodo; a.monto = it.monto; a.arrastre = it.arrastre; a.adelantada = it.adelantada;
+    alerts.push(a);
+  }
+  var order = {vencido:0, hoy:1, manana:2, pronto:3, futuro:4};
+  alerts.sort(function(a,b){ return (order[a.type]-order[b.type]) || (a.periodo < b.periodo ? -1 : a.periodo > b.periodo ? 1 : 0) || (a.loan.dia - b.loan.dia); });
   return alerts;
 }
 
@@ -5480,7 +5488,7 @@ function showAlertsModal() {
   var m = D('modal', null, null);
   var hdr = D(null, {display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:'14px'}, null);
   var h2 = document.createElement('h2'); h2.style.cssText = 'color:var(--acc);font-size:17px';
-  h2.textContent = '🔔 Alertas de Cobro';
+  h2.textContent = '🔔 Alertas';
   hdr.appendChild(h2); hdr.appendChild(BTN('bh','✕',closeModal,null));
   m.appendChild(hdr);
   // Socios que pidieron cambiar su correo desde el portal.
@@ -5511,11 +5519,13 @@ function showAlertsModal() {
   }
   if (alerts.length === 0) {
     var ok = D(null, {textAlign:'center', padding:'24px', color:'var(--grn)', fontSize:'15px'}, null);
-    ok.textContent = (mpc.length || scp.length) ? '✅ Sin alertas de cobro este mes' : '✅ Sin alertas pendientes este mes';
+    ok.textContent = (mpc.length || scp.length) ? '✅ Sin cobros pendientes' : '✅ Sin cobros pendientes este mes';
     m.appendChild(ok);
   } else {
     var sub = D(null, {fontSize:'12px', color:'var(--mut)', marginBottom:'14px'}, null);
-    sub.textContent = alerts.length + ' cobro' + (alerts.length!==1?'s':'') + ' requieren atención';
+    var totAl = 0, ta; for (ta = 0; ta < alerts.length; ta++) totAl += alerts[ta].monto;
+    sub.textContent = alerts.length + ' cobro' + (alerts.length!==1?'s':'') + ' pendiente' + (alerts.length!==1?'s':'') + ' · ' + COP(totAl) + ' (igual que Cobros)';
+    sub.setAttribute('data-alertas-resumen', String(alerts.length));
     m.appendChild(sub);
     var i;
     for (i = 0; i < alerts.length; i++) {
@@ -5527,7 +5537,7 @@ function showAlertsModal() {
         var tx = S(null, {fontSize:'13px', fontWeight:'600', color:al.color}, null); tx.textContent = al.msg;
         lft.appendChild(ic); lft.appendChild(tx);
         var rgt = S('mn', {fontSize:'12px', color:'var(--mut)'}, null);
-        rgt.textContent = al.loan.mes_fin;
+        rgt.textContent = al.arrastre ? mesTitulo(al.periodo) : al.loan.mes_fin;
         top.appendChild(lft); top.appendChild(rgt);
         box.appendChild(top);
         if (al.loan.nota) {
@@ -5937,9 +5947,12 @@ function showExportModal(mode) {
 // ── VIEW: CLIENTES (with Carolina + Dayam) ──
 // ── SEMÁFORO: health indicator per client ──
 // paidMth is called once per loan here; results are not re-evaluated on rebuild()
+// Solo préstamos que ya se cobran este mes (isCollectable), como en Cobros: los nuevos del mes no
+// cuentan como "sin pagar".
 function clientSemaforo(loans){
-  var total=loans.length,paid=0,i;
-  for(i=0;i<loans.length;i++){if(paidMth(loans[i]))paid++;}
+  var total=0,paid=0,i;
+  for(i=0;i<loans.length;i++){if(!isCollectable(loans[i]))continue;total++;if(paidMth(loans[i]))paid++;}
+  if(total===0)return{emoji:'🟢',color:'var(--grn)',bg:'var(--c-sem-ok-bg)',label:'🆕 Sin cobros este mes'};
   if(paid===total)return{emoji:'🟢',color:'var(--grn)',bg:'var(--c-sem-ok-bg)',label:'Al día'};
   if(paid===0)    return{emoji:'🔴',color:'var(--red)',bg:'var(--c-sem-bad-bg)',label:'Sin pagar'};
   return          {emoji:'🟡',color:'var(--c-sem-partial-txt)',bg:'var(--c-sem-partial-bg)',label:paid+'/'+total+' pag.'};
@@ -5998,7 +6011,7 @@ function vClientes(){
         if(exp){
           var body=D(null,{borderTop:'1px solid var(--bor)',padding:'8px 12px'},null);
           // Mini-resumen: cobrado / pendiente + próximo cobro este mes
-          var cobM=0,pendM=0,nextDiaM=null,pj;for(pj=0;pj<st2.loans.length;pj++){var lj=st2.loans[pj];if(paidMth(lj))cobM+=IMc(lj);else{pendM+=IMc(lj);if(nextDiaM===null||lj.dia<nextDiaM)nextDiaM=lj.dia;}}
+          var cobM=0,pendM=0,nextDiaM=null,pj;for(pj=0;pj<st2.loans.length;pj++){var lj=st2.loans[pj];if(!isCollectable(lj))continue;if(paidMth(lj))cobM+=IMc(lj);else{pendM+=IMc(lj);if(nextDiaM===null||lj.dia<nextDiaM)nextDiaM=lj.dia;}}
           var mini=D(null,{display:'grid',gridTemplateColumns:'1fr 1fr',gap:'6px',marginBottom:'10px'},null);
           var mK1=D(null,{background:'var(--c-suc-bg)',border:'1px solid var(--c-suc-bor)',borderRadius:'7px',padding:'7px 10px'},null);var mK1l=D(null,{fontSize:'9px',color:'var(--mut)',textTransform:'uppercase',letterSpacing:'.5px',marginBottom:'2px'},null);mK1l.textContent='Cobrado mes';var mK1v=D('mn',{fontSize:'14px',fontWeight:'700',color:'var(--grn)'},null);mK1v.textContent=COP(cobM);mK1.appendChild(mK1l);mK1.appendChild(mK1v);
           var mK2=D(null,{background:'var(--c2)',border:'1px solid var(--bor)',borderRadius:'7px',padding:'7px 10px'},null);var mK2l=D(null,{fontSize:'9px',color:'var(--mut)',textTransform:'uppercase',letterSpacing:'.5px',marginBottom:'2px'},null);mK2l.textContent='Pendiente mes';var mK2v=D('mn',{fontSize:'14px',fontWeight:'700',color:pendM>0?'var(--acc)':'var(--grn)'},null);mK2v.textContent=COP(pendM);var mK2s=D(null,{fontSize:'10px',color:'var(--mut)',marginTop:'2px'},null);mK2s.textContent=nextDiaM?'Próx. día '+nextDiaM:'Al día ✓';mK2.appendChild(mK2l);mK2.appendChild(mK2v);mK2.appendChild(mK2s);
@@ -6223,7 +6236,8 @@ function pintarCampana(){
   var alBtn=document.getElementById('btn-alerts');
   if(!alBtn)return;
   var als=getAlerts();
-  var n=als.filter(function(a){return a.type==='hoy'||a.type==='vencido';}).length+mediosCambiados().length+solicitudesCorreoPendientes().length;
+  // Cobros: TODAS las cuotas pendientes de Cobros (mismo número que "Pendientes acumulados").
+  var n=als.length+mediosCambiados().length+solicitudesCorreoPendientes().length;
   alBtn.textContent=n>0?'🔔 '+n:'🔔';
 }
 
