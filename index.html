@@ -4863,6 +4863,7 @@ function vSocios(){
   if(!FB.ready||(typeof isAdmin==='function'&&isAdmin()))w.appendChild(BTN('bb','🎁 Regalar préstamo',showRegalarPrestamo,{width:'100%',marginBottom:'8px',fontSize:'13px'}));
   if(FB.ready&&typeof isAdmin==='function'&&isAdmin())w.appendChild(BTN('bh','📊 Uso del portal',showUsoPortal,{width:'100%',marginBottom:'10px',fontSize:'13px'}));
   var sgBanner=alertaSinGirarBanner();if(sgBanner)w.appendChild(sgBanner); // cobrado sin girar > 3 días
+  var cgBanner=correoGenericoBanner();if(cgBanner)w.appendChild(cgBanner); // socios sin correo propio
   var renderSocioCard=function(name,st2,dest,inactivo){
       var exp=false,pv=false;
       var pagosOpen={}; // por id de préstamo finalizado — sobrevive a rebuild() (fuera de su alcance)
@@ -4874,6 +4875,9 @@ function vSocios(){
         var hdr2=D(null,{display:'flex',justifyContent:'space-between',alignItems:'center',cursor:'pointer'},null);hdr2.addEventListener('click',function(){exp=!exp;rebuild();});
         var ht=D(null,null,null);var hn=D(null,{fontWeight:'700',fontSize:'16px'},null);hn.textContent=name;
         if(isJulian){var jt=S(null,{fontSize:'11px',background:'var(--c-jul-bg)',color:'var(--c-jul-txt)',padding:'2px 6px',borderRadius:'20px',marginLeft:'8px'},null);jt.textContent='directo';hn.appendChild(jt);}
+        if(FB.ready&&isAdmin()&&solicitudCorreoDe(name)){var sct=S(null,{fontSize:'11px',color:'var(--blu)',border:'1px solid var(--blu)',padding:'1px 6px',borderRadius:'20px',marginLeft:'8px',fontWeight:'600'},null);sct.textContent='✉️ pide cambio de correo';hn.appendChild(sct);}
+        var cgH=(FB.ready&&isAdmin()&&!isJulian)?correoGenerico(name):null;
+        if(cgH){var cgt=S(null,{fontSize:'11px',color:'var(--red)',border:'1px solid var(--red)',padding:'1px 6px',borderRadius:'20px',marginLeft:'8px',fontWeight:'600'},null);cgt.textContent=cgH.compartidoCon.length?'✉️ correo compartido':'✉️ correo de la app';cgt.setAttribute('data-correo-generico',name);hn.appendChild(cgt);}
         if(medioSinConfirmar(mediosDocDe(name))){var mpt=S(null,{fontSize:'11px',color:'var(--acc)',border:'1px solid var(--acc)',padding:'1px 6px',borderRadius:'20px',marginLeft:'8px',fontWeight:'600'},null);mpt.textContent='💳 ⚠️ sin confirmar';hn.appendChild(mpt);}
         var hs=D(null,{fontSize:'12px',color:'var(--mut)'},null);
         if(inactivo){var nFin=(closedBySocio[name]||[]).length;hs.textContent=nFin?'Sin préstamos activos · '+nFin+' finalizado'+(nFin!==1?'s':''):'Sin préstamos todavía';}
@@ -5047,7 +5051,13 @@ function vSocios(){
             }else{var ta=document.createElement('textarea');ta.value=url;document.body.appendChild(ta);ta.select();try{document.execCommand('copy');showToast('Link copiado');}catch(ex){showToast('No se pudo copiar');}document.body.removeChild(ta);}
           },{width:'100%',marginBottom:'8px',fontSize:'12px'}));
           // Cambiar el correo de acceso al portal (solo admin con Firebase y socio con correo).
-          if(FB.ready&&isAdmin()&&SOCIOS_MAP.hasOwnProperty(name.toUpperCase()))card.appendChild(BTN('bh','✉️ Cambiar correo',function(){showCambiarCorreo(name);},{width:'100%',marginBottom:'8px',fontSize:'12px'}));
+          if(FB.ready&&isAdmin()&&solicitudCorreoDe(name)){
+            var scB=BTN('ba','✉️ Revisar solicitud de correo',function(){showSolicitudCorreo(name);},{width:'100%',marginBottom:'8px',fontSize:'12px'});scB.setAttribute('data-solicitud-correo',name);card.appendChild(scB);
+          }else if(FB.ready&&isAdmin()&&SOCIOS_MAP.hasOwnProperty(name.toUpperCase())){
+            var cgC=isJulian?null:correoGenerico(name);
+            if(cgC){var cgx=D(null,{fontSize:'11px',color:'var(--red)',marginBottom:'6px',lineHeight:'1.45'},null);cgx.textContent='⚠️ '+cgC.txt;card.appendChild(cgx);}
+            card.appendChild(BTN(cgC?'ba':'bh','✉️ Cambiar correo',function(){showCambiarCorreo(name);},{width:'100%',marginBottom:'8px',fontSize:'12px'}));
+          }
           else if(FB.ready&&isAdmin()&&portalPendiente(name)){ // portal pendiente: socio sin correo
             var ppB=BTN('bb','✉️ Activar portal',function(){showCambiarCorreo(name);},{width:'100%',marginBottom:'8px',fontSize:'12px'});ppB.setAttribute('data-activar-portal',name);
             var ppT=D(null,{fontSize:'11px',color:'var(--acc)',marginBottom:'6px'},null);ppT.textContent='⏳ Portal pendiente: aún no tiene correo';
@@ -5399,7 +5409,7 @@ var USO_LBL={tab_cobros:'Pestaña Cobros',tab_dashboard:'Pestaña Resumen',tab_l
   whatsapp:'WhatsApp',imagen:'Imagen para compartir',giro:'Giro registrado',giro_anulado:'Giro anulado',
   traspaso:'Traspaso (cierre)',extender:'Extender / actualizar',cerrar_prestamo:'Cerrar préstamo',corregir_periodo:'Corregir periodo',socio_nuevo:'Nuevo socio',
   comprobante_adjuntar:'📎 Comprobante adjuntado',comprobante_reemplazar:'📎 Comprobante reemplazado',comprobante_ver:'📎 Comprobante visto',
-  giro_compartir_comprobante:'📎 Giro compartido con comprobante',medios_pago_ver:'💳 Medios de pago (abrir)',medios_pago_admin:'💳 Medio de pago guardado (admin)',medios_pago_confirmar:'💳 Medio de pago confirmado'};
+  giro_compartir_comprobante:'📎 Giro compartido con comprobante',medios_pago_ver:'💳 Medios de pago (abrir)',medios_pago_admin:'💳 Medio de pago guardado (admin)',medios_pago_confirmar:'💳 Medio de pago confirmado',solicitud_correo_ver:'✉️ Solicitud de correo (abrir)'};
 function usoTablaEl(){
   var wrap=D(null,{marginTop:'16px',borderTop:'1px solid var(--bor)',paddingTop:'12px'},null);
   var t=D(null,{fontWeight:'700',fontSize:'13px',marginBottom:'8px'},null);t.textContent='📈 Uso de la app';wrap.appendChild(t);
@@ -5473,6 +5483,19 @@ function showAlertsModal() {
   h2.textContent = '🔔 Alertas de Cobro';
   hdr.appendChild(h2); hdr.appendChild(BTN('bh','✕',closeModal,null));
   m.appendChild(hdr);
+  // Socios que pidieron cambiar su correo desde el portal.
+  var scp = solicitudesCorreoPendientes(), si;
+  for (si = 0; si < scp.length; si++) {
+    (function(it) {
+      var bx = D(null, {background:'var(--c2)', borderLeft:'4px solid var(--blu)', borderRadius:'8px', padding:'12px', marginBottom:'8px', cursor:'pointer'}, null);
+      bx.setAttribute('data-alerta-correo', it.nombre);
+      var t1 = D(null, {fontSize:'13px', fontWeight:'600', color:'var(--blu)'}, null); t1.textContent = '✉️ ' + it.nombre + ' pidió cambiar su correo';
+      var t2 = D(null, {fontSize:'11px', color:'var(--mut)', marginTop:'3px', wordBreak:'break-all'}, null); t2.textContent = (it.sol.creado_en ? fechaHoraCorta(it.sol.creado_en) + ' · ' : '') + 'a ' + (it.sol.email_nuevo || '') + ' · toca para aprobar o rechazar';
+      bx.appendChild(t1); bx.appendChild(t2);
+      bx.addEventListener('click', function() { closeModal(); showSolicitudCorreo(it.nombre); });
+      m.appendChild(bx);
+    })(scp[si]);
+  }
   // Socios que cambiaron su medio de pago desde el portal (sin confirmar).
   var mpc = mediosCambiados(), mi;
   for (mi = 0; mi < mpc.length; mi++) {
@@ -5488,7 +5511,7 @@ function showAlertsModal() {
   }
   if (alerts.length === 0) {
     var ok = D(null, {textAlign:'center', padding:'24px', color:'var(--grn)', fontSize:'15px'}, null);
-    ok.textContent = mpc.length ? '✅ Sin alertas de cobro este mes' : '✅ Sin alertas pendientes este mes';
+    ok.textContent = (mpc.length || scp.length) ? '✅ Sin alertas de cobro este mes' : '✅ Sin alertas pendientes este mes';
     m.appendChild(ok);
   } else {
     var sub = D(null, {fontSize:'12px', color:'var(--mut)', marginBottom:'14px'}, null);
@@ -6200,7 +6223,7 @@ function pintarCampana(){
   var alBtn=document.getElementById('btn-alerts');
   if(!alBtn)return;
   var als=getAlerts();
-  var n=als.filter(function(a){return a.type==='hoy'||a.type==='vencido';}).length+mediosCambiados().length;
+  var n=als.filter(function(a){return a.type==='hoy'||a.type==='vencido';}).length+mediosCambiados().length+solicitudesCorreoPendientes().length;
   alBtn.textContent=n>0?'🔔 '+n:'🔔';
 }
 
@@ -6698,6 +6721,7 @@ function loadSociosMap(){
     });
     SOCIOS_MAP=m;SOCIOS_PENDIENTES=pend;SOCIOS_CODE=codes;
     loadMediosPago(); // medios_pago/{code} en vivo (campana "cambió su medio de pago")
+    loadSolicitudesCorreo(); // solicitudes_correo/{code} en vivo (campana "pidió cambiar su correo")
   }).catch(function(e){console.warn('[Firebase] No se pudo cargar la colección socios:',e&&e.message);});
 }
 
@@ -6983,6 +7007,7 @@ function validarSocioNuevo(nombreRaw,emailRaw,sinCorreo,opc){
   for(k in SOCIOS_PENDIENTES){if(SOCIOS_PENDIENTES.hasOwnProperty(k)&&(SOCIOS_PENDIENTES[k]===code||socioCodeDe(k)===code))return {err:'Ya existe un socio con el código "'+code+'" ('+k+').'};}
   if(sinCorreo)return {nombre:nombre,email:null,code:code,sinCorreo:true};
   if(!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email))return {err:'Correo inválido.'};
+  if(correoAdmin()&&email===correoAdmin())return {err:'Ese es tu correo de administrador: usa el correo personal del socio.'};
   for(k in SOCIOS_MAP){if(SOCIOS_MAP.hasOwnProperty(k)&&SOCIOS_MAP[k]===email)return {err:'Ese correo ya es de '+k+'.'};}
   return {nombre:nombre,email:email,code:code,sinCorreo:false};
 }
@@ -8047,7 +8072,92 @@ function batchEnLotes(ops){ // ops: [{ref, data}] → updates en lotes de 400
   }
   return p;
 }
-function showCambiarCorreo(nombre){
+// ════════════════ CORREO PROPIO DEL SOCIO: solicitudes desde el portal y correos compartidos ════════════════
+// solicitudes_correo/{code} (id = id de socios/{code}): {socio_email (actual), nombre, email_nuevo, creado_en (ms),
+// estado:'pendiente'|'aprobada'|'rechazada', resuelto_en?}. El socio la crea desde socio.html ("✉️ Cambiar mi
+// correo"); tú la apruebas (abre showCambiarCorreo con el correo nuevo) o la rechazas.
+var SOLICITUDES_CORREO={}; // code → solicitud (onSnapshot, solo admin)
+function loadSolicitudesCorreo(){
+  if(!FB.ready||!FB.db||loadSolicitudesCorreo._u)return;
+  loadSolicitudesCorreo._u=FB.db.collection('solicitudes_correo').onSnapshot(function(snap){
+    var m={};snap.forEach(function(d){m[d.id]=d.data()||{};});
+    SOLICITUDES_CORREO=m;
+    if(typeof APP_STARTED!=='undefined'&&APP_STARTED){pintarCampana();if(curTab==='socios'&&!AM)renderContent();}
+  },function(e){console.warn('[solicitudes_correo]',e&&e.message);loadSolicitudesCorreo._u=null;});
+}
+function solicitudCorreoDe(nombre){var s=SOLICITUDES_CORREO[codeDeSocio(nombre)];return s&&s.estado==='pendiente'?s:null;}
+function solicitudesCorreoPendientes(){
+  var out=[],k;
+  for(k in SOLICITUDES_CORREO){if(SOLICITUDES_CORREO.hasOwnProperty(k)&&SOLICITUDES_CORREO[k].estado==='pendiente')out.push({code:k,nombre:nombreDeCode(k),sol:SOLICITUDES_CORREO[k]});}
+  out.sort(function(a,b){return (b.sol.creado_en||0)-(a.sol.creado_en||0);});
+  return out;
+}
+function correoAdmin(){return ((FB.user&&FB.user.email)||'').toLowerCase();}
+// Socios que comparten un correo: con el mismo socio_email, cada uno vería en su portal los préstamos y
+// giros del otro. Devuelve null si el correo es propio, o {compartidoCon:[nombres], esAdmin:bool, txt}.
+function correoGenerico(nombre){
+  var n=(nombre||'').toUpperCase(),e=SOCIOS_MAP[n];
+  if(!e)return null;
+  var otros=[],k;
+  for(k in SOCIOS_MAP){if(SOCIOS_MAP.hasOwnProperty(k)&&k!==n&&SOCIOS_MAP[k]===e)otros.push(k);}
+  var esAdm=!!correoAdmin()&&e===correoAdmin();
+  if(!otros.length&&!esAdm)return null;
+  var txt=esAdm?'Usa tu correo de administrador ('+e+')':'Comparte el correo '+e+' con '+otros.join(', ');
+  txt+=otros.length?': en el portal cada uno ve los préstamos y giros del otro. Cámbialo por su correo personal.':'. Cámbialo por su correo personal.';
+  return {compartidoCon:otros,esAdmin:esAdm,txt:txt};
+}
+function sociosConCorreoGenerico(){
+  var out=[],k;for(k in SOCIOS_MAP){if(SOCIOS_MAP.hasOwnProperty(k)&&k!=='JULIAN'&&correoGenerico(k))out.push(k);}
+  return out.sort();
+}
+function correoGenericoBanner(){
+  if(!FB.ready||!isAdmin())return null;
+  var ls=sociosConCorreoGenerico();if(!ls.length)return null;
+  var b=D(null,{background:'var(--c-warn-bg)',border:'1px solid var(--acc)',borderRadius:'10px',padding:'10px 12px',marginBottom:'10px',fontSize:'12px',lineHeight:'1.5'},null);
+  b.setAttribute('data-correo-generico-banner',String(ls.length));
+  var t=D(null,{fontWeight:'700',color:'var(--acc)',marginBottom:'2px'},null);t.textContent='✉️ '+ls.length+' socio'+(ls.length!==1?'s':'')+' sin correo propio';b.appendChild(t);
+  var x=D(null,null,null);x.textContent=ls.join(', ')+': comparten correo o usan el de la app. Ábrelos y usa "✉️ Cambiar correo" con su correo personal.';b.appendChild(x);
+  return b;
+}
+function resolverSolicitudCorreo(code,estado,cb){
+  var s=SOLICITUDES_CORREO[code];if(s){s.estado=estado;s.resuelto_en=Date.now();}
+  pintarCampana();
+  if(!FB.ready||!FB.db){if(cb)cb('Sin conexión a la nube.');return;}
+  FB.db.collection('solicitudes_correo').doc(code).update({estado:estado,resuelto_en:Date.now()}).then(function(){if(cb)cb(null);})
+    .catch(function(e){console.warn('[solicitudes_correo · resolver]',e&&e.message);if(cb)cb('No se pudo actualizar la solicitud.');});
+}
+function showSolicitudCorreo(nombre){
+  nombre=(nombre||'').toUpperCase();
+  var code=codeDeSocio(nombre),s=SOLICITUDES_CORREO[code];
+  if(!s||s.estado!=='pendiente'){showToast('No hay solicitud pendiente de '+nombre);return;}
+  var nuevo=(s.email_nuevo||'').toLowerCase(),actual=SOCIOS_MAP[nombre]||s.socio_email||'',dueno=null,k;
+  for(k in SOCIOS_MAP){if(SOCIOS_MAP.hasOwnProperty(k)&&k!==nombre&&SOCIOS_MAP[k]===nuevo)dueno=k;}
+  var m=D('modal',{maxWidth:'440px'},null);
+  var hdr=D(null,{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:'10px'},null);
+  var h2=document.createElement('h2');h2.style.cssText='color:var(--acc);font-size:17px';h2.textContent='✉️ Solicitud de correo · '+nombre;
+  hdr.appendChild(h2);hdr.appendChild(BTN('bh','✕',closeModal,null));m.appendChild(hdr);
+  var box=D(null,{background:'var(--c2)',borderRadius:'10px',padding:'12px',marginBottom:'10px',fontSize:'13px',lineHeight:'1.7'},null);
+  function ln(a,b){var r=D(null,{display:'flex',justifyContent:'space-between',gap:'10px'},null);var x=S(null,{color:'var(--mut)'},null);x.textContent=a;var y=S('mn',{textAlign:'right',wordBreak:'break-all'},null);y.textContent=b;r.appendChild(x);r.appendChild(y);box.appendChild(r);}
+  ln('Actual',actual||'—');ln('Nuevo',nuevo);if(s.creado_en)ln('Pedido',fechaHoraCorta(s.creado_en));
+  m.appendChild(box);
+  var cg=correoGenerico(nombre);
+  if(cg){var w1=D(null,{fontSize:'12px',color:'var(--acc)',marginBottom:'8px',lineHeight:'1.5'},null);w1.textContent='⚠️ '+cg.txt+(cg.compartidoCon.length?' Confirma que la solicitud es de '+nombre+'.':'');m.appendChild(w1);}
+  if(dueno){var w2=D(null,{fontSize:'12px',color:'var(--red)',marginBottom:'8px'},null);w2.textContent='⛔ '+nuevo+' ya es el correo de '+dueno+': no se puede aprobar.';m.appendChild(w2);}
+  var nt=D(null,{fontSize:'11px',color:'var(--mut)',marginBottom:'12px',lineHeight:'1.5'},null);
+  nt.textContent='Al aprobar se abre "Cambiar correo" con el correo nuevo: se crea su acceso, le llega el correo para crear su contraseña y sus préstamos, giros, comprobantes y medios de pago pasan al correo nuevo. El anterior deja de dar acceso.';
+  m.appendChild(nt);
+  var r=D(null,{display:'flex',gap:'8px'},null);
+  r.appendChild(BTN('bh','Rechazar',function(){resolverSolicitudCorreo(code,'rechazada',function(err){showToast(err?'⚠️ '+err:'Solicitud rechazada');if(!err){closeModal();if(curTab==='socios')renderApp();}});},{flex:'1'}));
+  var ap=BTN('ba','Aprobar y cambiar',function(){showCambiarCorreo(nombre,{email:nuevo,solicitud:code});},{flex:'2'});if(dueno)ap.disabled=true;
+  r.appendChild(ap);m.appendChild(r);
+  registrarUso('solicitud_correo_ver');
+  showModal(m);
+}
+// opts.email: correo nuevo ya escrito (solicitud del socio); opts.solicitud: code de solicitudes_correo a
+// marcar 'aprobada' al terminar. Si el correo viejo lo comparten varios socios (correoGenerico), todo se
+// acota a ESTE socio: socios/{code} por código, giros por nombre y comprobantes de esos giros.
+function showCambiarCorreo(nombre,opts){
+  opts=(opts&&typeof opts==='object'&&!opts.type)?opts:{};
   if(!FB.ready||!FB.db||!isAdmin()){showToast('Solo admin puede cambiar correos');return;}
   nombre=(nombre||'').toUpperCase();
   var viejo=SOCIOS_MAP[nombre]||null;
@@ -8056,7 +8166,9 @@ function showCambiarCorreo(nombre){
   var activar=!viejo&&portalPendiente(nombre);
   if(!viejo&&!activar){showToast(nombre+' no tiene correo de portal');return;}
   var codePend=activar?SOCIOS_PENDIENTES[nombre]:null;
-  var st={email:'',err:'',busy:false,paso:''},cur=null;
+  var cgen=activar?null:correoGenerico(nombre),compartido=!!(cgen&&cgen.compartidoCon.length);
+  var codeSoc=SOCIOS_CODE[nombre]||null;
+  var st={email:opts.email||'',err:'',busy:false,paso:''},cur=null;
   function render(){
     var m=D('modal',{maxWidth:'440px'},null);
     var ttl=D(null,{fontSize:'17px',fontWeight:'700',color:'var(--acc)',marginBottom:'6px'},null);ttl.textContent=(activar?'✉️ Activar portal · ':'✉️ Cambiar correo · ')+nombre;m.appendChild(ttl);
@@ -8065,6 +8177,8 @@ function showCambiarCorreo(nombre){
       ?'Portal pendiente (sin correo). Se crea su acceso, se le envía el correo para crear su contraseña y sus préstamos, giros y comprobantes quedan con este correo.'
       :'Correo actual: '+viejo+'. Se crea el acceso con el correo nuevo, se le envía el correo para crear su contraseña y se mueven sus préstamos, giros y comprobantes al correo nuevo.';
     m.appendChild(ac);
+    if(cgen){var cgw=D(null,{fontSize:'12px',color:'var(--acc)',marginTop:'-6px',marginBottom:'10px',lineHeight:'1.5'},null);cgw.textContent='⚠️ '+cgen.txt+(compartido?' Solo se mueven los datos de '+nombre+'.':'');m.appendChild(cgw);}
+    if(opts.solicitud){var sw=D(null,{fontSize:'12px',color:'var(--grn)',marginBottom:'10px'},null);sw.textContent='✉️ Correo pedido por '+nombre+' desde su portal.';m.appendChild(sw);}
     var l2=D(null,{fontSize:'12px',color:'var(--mut)',marginBottom:'4px'},null);l2.textContent='Correo nuevo (personal)';m.appendChild(l2);
     var eIn=INP({type:'email',value:st.email,placeholder:'nombre@correo.com',autocapitalize:'none',css:{width:'100%',marginBottom:'10px'}});
     eIn.addEventListener('input',function(e){st.email=e.target.value;});m.appendChild(eIn);
@@ -8084,6 +8198,7 @@ function showCambiarCorreo(nombre){
     st.err='';
     if(!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(nuevo))return fallo('Correo inválido.');
     if(nuevo===viejo)return fallo('Es el mismo correo actual.');
+    if(correoAdmin()&&nuevo===correoAdmin())return fallo('Ese es tu correo de administrador: usa el correo personal del socio.');
     for(var k in SOCIOS_MAP){if(SOCIOS_MAP.hasOwnProperty(k)&&k!==nombre&&SOCIOS_MAP[k]===nuevo)return fallo('Ese correo ya es de '+k+'.');}
     showConfirm({title:activar?'¿Activar el portal de '+nombre+'?':'¿Cambiar el correo de '+nombre+'?',msg:activar?nombre+' entrará al portal con '+nuevo+'.':viejo+' → '+nuevo+'. El correo anterior deja de dar acceso al portal.',confirmLbl:activar?'Sí, activar':'Sí, cambiar',danger:false,
       onConfirm:function(){cur=null;refresh();cambiar(nuevo);},onCancel:function(){cur=null;refresh();}});
@@ -8093,7 +8208,13 @@ function showCambiarCorreo(nombre){
     var res={giros:0,comps:0,loans:0},sociosRef=null;
     var buscar=activar
       ?FB.db.collection('socios').doc(codePend).get().then(function(d){if(!d.exists)throw {jitel:'No se encontró socios/'+codePend+'.'};var dd=d.data()||{};if(dd.email&&dd.email!==nuevo)throw {jitel:nombre+' ya tiene el correo '+dd.email+'. Recarga la app.'};return d.ref;})
-      :FB.db.collection('socios').where('email','==',viejo).get().then(function(snap){if(snap.empty)throw {jitel:'No se encontró socios con el correo '+viejo+'.'};return snap.docs[0].ref;});
+      :(codeSoc
+        ?FB.db.collection('socios').doc(codeSoc).get().then(function(d){if(!d.exists)throw {jitel:'No se encontró socios/'+codeSoc+'.'};return d.ref;})
+        :FB.db.collection('socios').where('email','==',viejo).get().then(function(snap){
+          if(snap.empty)throw {jitel:'No se encontró socios con el correo '+viejo+'.'};
+          var i;for(i=0;i<snap.docs.length;i++){if(((snap.docs[i].data()||{}).nombre+'').toUpperCase()===nombre)return snap.docs[i].ref;}
+          if(snap.docs.length>1)throw {jitel:'Varios socios tienen '+viejo+' y ninguno se llama '+nombre+'. Recarga la app.'};
+          return snap.docs[0].ref;}));
     buscar.then(function(ref){
       sociosRef=ref;
       st.paso='Creando acceso con el correo nuevo…';refresh();
@@ -8114,14 +8235,15 @@ function showCambiarCorreo(nombre){
       st.paso='Moviendo giros…';refresh();
       // Activar: sus giros (por nombre) que aún no tienen correo. Nunca where socio_email == null:
       // traería giros de otros socios sin correo.
-      return activar?FB.db.collection('giros').where('socio','==',nombre).get():FB.db.collection('giros').where('socio_email','==',viejo).get();
+      // Correo compartido: solo los giros de ESTE socio (por nombre) que tienen el correo viejo.
+      return (activar||compartido)?FB.db.collection('giros').where('socio','==',nombre).get():FB.db.collection('giros').where('socio_email','==',viejo).get();
     }).then(function(gs){
-      var ops=[],ids=[];gs.forEach(function(d){var g=d.data()||{};if(activar&&g.socio_email)return;ops.push({ref:d.ref,data:{socio_email:nuevo}});ids.push(d.id);});
+      var ops=[],ids=[];gs.forEach(function(d){var g=d.data()||{};if(activar&&g.socio_email)return;if(compartido&&g.socio_email!==viejo)return;ops.push({ref:d.ref,data:{socio_email:nuevo}});ids.push(d.id);});
       res.giros=ops.length;
       return batchEnLotes(ops).then(function(){return ids;});
     }).then(function(ids){
       st.paso='Moviendo comprobantes…';refresh();
-      if(activar)return {forEach:function(f){ids.forEach(function(id){if(tieneComprobante(id))f({id:id,ref:FB.db.collection('comprobantes_idx').doc(id)});});}};
+      if(activar||compartido)return {forEach:function(f){ids.forEach(function(id){if(tieneComprobante(id))f({id:id,ref:FB.db.collection('comprobantes_idx').doc(id)});});}};
       return FB.db.collection('comprobantes_idx').where('socio_email','==',viejo).get();
     }).then(function(cs){
       var ops=[];
@@ -8135,13 +8257,20 @@ function showCambiarCorreo(nombre){
       st.paso='Actualizando socio…';refresh();
       return sociosRef.update(activar?{email:nuevo,portal_pendiente:false,email_activado_en:Date.now()}:{email:nuevo,email_anterior:viejo,email_cambiado_en:Date.now()});
     }).then(function(){
+      // Medios de pago y solicitud (si existen): no bloquean el cambio si fallan.
+      var mpCode=codeDeSocio(nombre),extra=[];
+      if(MEDIOS_PAGO[mpCode]){MEDIOS_PAGO[mpCode].socio_email=nuevo;extra.push(FB.db.collection('medios_pago').doc(mpCode).update({socio_email:nuevo}).catch(function(e){console.warn('[cambioCorreo] medios_pago',e&&e.message);}));}
+      if(opts.solicitud)extra.push(new Promise(function(r){resolverSolicitudCorreo(opts.solicitud,'aprobada',function(){r();});}));
+      return Promise.all(extra);
+    }).then(function(){
       // Local: SOCIOS_MAP, giros en cache y préstamos (loanToDoc pone el socio_email nuevo).
       SOCIOS_MAP[nombre]=nuevo;
       if(activar)delete SOCIOS_PENDIENTES[nombre];
       var i;
       for(i=0;i<GIROS.length;i++){
         var gi=GIROS[i];
-        if(activar?((gi.socio||'').toUpperCase()===nombre&&!gi.socio_email):gi.socio_email===viejo)gi.socio_email=nuevo;
+        var esDeEl=(gi.socio||'').toUpperCase()===nombre;
+        if(activar?(esDeEl&&!gi.socio_email):(gi.socio_email===viejo&&(!compartido||esDeEl)))gi.socio_email=nuevo;
       }
       saveGirosLocal();
       for(i=0;i<ST.loans.length;i++){

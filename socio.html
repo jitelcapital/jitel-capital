@@ -807,6 +807,10 @@ input[type=email]:focus,input[type=password]:focus{border-color:var(--acc)}
     var ftCambiar=el('div',null,{marginTop:'10px',cursor:'pointer',color:'var(--mut)',fontSize:'11px',textDecoration:'underline',display:'inline-block'},'🔑 Cambiar contraseña');
     ftCambiar.addEventListener('click',showChangePassword);
     ft.appendChild(ftCambiar);
+    var ftCorreo=el('div',null,{marginTop:'10px',marginLeft:'16px',cursor:'pointer',color:'var(--mut)',fontSize:'11px',textDecoration:'underline',display:'inline-block'},'✉️ Cambiar mi correo');
+    ftCorreo.setAttribute('data-ft-correo','1');
+    ftCorreo.addEventListener('click',showCambiarCorreoSocio);
+    ft.appendChild(ftCorreo);
     ft.appendChild(el('div',null,{marginTop:'10px',fontSize:'10px',opacity:'.8'},'Registramos tus visitas para mejorar la plataforma.'));
     G.appendChild(ft);
   }
@@ -1254,6 +1258,65 @@ input[type=email]:focus,input[type=password]:focus{border-color:var(--acc)}
   }
 
   // ── Cambio de contraseña ──
+  // ── ✉️ Cambiar mi correo → solicitudes_correo/{SOCIO_CODE} ──
+  // El socio no cambia su correo directamente: deja la solicitud (estado 'pendiente') y Julián la aprueba
+  // desde la app; entonces le llega al correo nuevo el enlace para crear su contraseña y el actual deja de
+  // dar acceso. Puede cancelarla mientras esté pendiente.
+  var EMAIL_RE=/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+  function fechaHoraSocio(ms){try{return new Date(ms).toLocaleString('es-CO',{day:'numeric',month:'long',hour:'numeric',minute:'2-digit'});}catch(e){return '';}}
+  function showCambiarCorreoSocio(){
+    G.innerHTML='';
+    var u=auth&&auth.currentUser,actual=((u&&u.email)||'').toLowerCase();
+    var wrap=el('div',null,{maxWidth:'400px',margin:'0 auto',paddingTop:'36px'},null);
+    var head=el('div',null,{textAlign:'center',marginBottom:'24px'},null);
+    head.appendChild(el('div',null,{fontSize:'32px',marginBottom:'8px'},'✉️'));
+    head.appendChild(el('div',null,{fontSize:'18px',fontWeight:'700',color:'var(--acc)'},'Cambiar mi correo'));
+    head.appendChild(el('div',null,{fontSize:'12px',color:'var(--mut)',marginTop:'6px',wordBreak:'break-all'},'Correo actual: '+actual));
+    wrap.appendChild(head);
+    var card=el('div','card',null,null);card.setAttribute('data-cambiar-correo','1');
+    wrap.appendChild(card);
+    var back=btnEl('bh','← Volver al portal',function(){if(currentInfo)loadLoans(currentInfo);});back.style.width='100%';back.style.marginTop='8px';
+    wrap.appendChild(back);
+    G.appendChild(wrap);
+    var sol=null,ocupado=false;
+    function ref(){return db.collection('solicitudes_correo').doc(SOCIO_CODE);}
+    function render(){
+      card.innerHTML='';
+      if(sol&&sol.estado==='pendiente'){
+        card.appendChild(el('div',null,{fontSize:'13px',fontWeight:'700',color:'var(--acc)',marginBottom:'6px'},'⏳ Solicitud enviada'));
+        card.appendChild(el('div',null,{fontSize:'13px',lineHeight:'1.55',wordBreak:'break-all'},'Pediste cambiar tu correo a '+sol.email_nuevo+(sol.creado_en?' ('+fechaHoraSocio(sol.creado_en)+')':'')+'.'));
+        card.appendChild(el('div',null,{fontSize:'12px',color:'var(--mut)',lineHeight:'1.55',margin:'8px 0 12px'},'Cuando Julián la apruebe te llegará a ese correo un enlace de noreply@jitel-capital.firebaseapp.com para crear tu contraseña. Mientras tanto sigues entrando con tu correo actual.'));
+        var cb=btnEl('bh',ocupado?'Cancelando…':'Cancelar solicitud',function(){
+          if(ocupado)return;ocupado=true;render();
+          ref().delete().then(function(){sol=null;ocupado=false;render();}).catch(function(){ocupado=false;render();alert('No se pudo cancelar. Intenta de nuevo.');});
+        });cb.style.width='100%';if(ocupado)cb.disabled=true;card.appendChild(cb);
+        return;
+      }
+      if(sol&&sol.estado==='rechazada')card.appendChild(el('div',null,{fontSize:'12px',color:'var(--red)',marginBottom:'10px',lineHeight:'1.5'},'Tu solicitud anterior ('+sol.email_nuevo+') no fue aprobada. Si fue un error, escríbele a Julián o envía una nueva.'));
+      card.appendChild(el('div',null,{fontSize:'12px',color:'var(--mut)',lineHeight:'1.55',marginBottom:'12px'},'Usa un correo personal que solo tú uses. Julián revisa la solicitud y, al aprobarla, tu acceso pasa al correo nuevo.'));
+      var e1=inpEl('email','nombre@correo.com','');e1.setAttribute('autocapitalize','none');e1.setAttribute('data-correo-nuevo','1');
+      var e2=inpEl('email','Repite el correo','');e2.setAttribute('autocapitalize','none');
+      card.appendChild(fldEl('Correo nuevo',e1));card.appendChild(fldEl('Confirmar correo nuevo',e2));
+      var err=el('div','err-sm',null,'');card.appendChild(err);
+      var sb=btnEl('ba',ocupado?'Enviando…':'Enviar solicitud',function(){
+        if(ocupado)return;
+        var n=(e1.value||'').trim().toLowerCase(),n2=(e2.value||'').trim().toLowerCase();
+        err.textContent='';
+        if(!EMAIL_RE.test(n)){err.textContent='Escribe un correo válido.';return;}
+        if(n!==n2){err.textContent='Los correos no coinciden.';return;}
+        if(n===actual){err.textContent='Ese ya es tu correo actual.';return;}
+        if(n.length>100){err.textContent='El correo es demasiado largo.';return;}
+        var d={socio_email:actual,nombre:(currentInfo&&currentInfo.nombre)||'',email_nuevo:n,creado_en:Date.now(),estado:'pendiente'};
+        ocupado=true;sb.disabled=true;sb.textContent='Enviando…';
+        ref().set(d).then(function(){sol=d;ocupado=false;usoAccion('solicitar_correo');render();})
+          .catch(function(e){console.warn('[solicitud correo]',e&&e.code);ocupado=false;sb.disabled=false;sb.textContent='Enviar solicitud';err.textContent='No se pudo enviar. Intenta de nuevo.';});
+      });sb.style.width='100%';card.appendChild(sb);
+    }
+    if(!SOCIO_CODE||!u){card.appendChild(el('div',null,{fontSize:'13px',color:'var(--mut)'},'Tu sesión se cerró. Vuelve a entrar.'));return;}
+    card.appendChild(el('div',null,{fontSize:'12px',color:'var(--mut)'},'Cargando…'));
+    ref().get().then(function(x){var d=x.exists?x.data():null;sol=(d&&d.estado!=='aprobada')?d:null;render();})
+      .catch(function(){sol=null;render();});
+  }
   function showChangePassword(){
     G.innerHTML='';
     var wrap=el('div',null,{maxWidth:'400px',margin:'0 auto',paddingTop:'36px'},null);

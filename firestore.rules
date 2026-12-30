@@ -115,6 +115,25 @@ service cloud.firestore {
         && request.resource.data.actualizado_en is int
         && request.resource.data.confirmado == false;
     }
+    // Solicitud del socio para cambiar su correo (id = código de socios/{code}). El socio la crea o la
+    // reemplaza solo para sí mismo, siempre 'pendiente' y con su correo actual; puede borrarla mientras
+    // esté pendiente. Aprobar o rechazar (estado, resuelto_en) es exclusivo del admin.
+    match /solicitudes_correo/{code} {
+      allow read, write: if isAdmin();
+      allow read: if esSocioDelCodigo(code);
+      allow create, update: if esSocioDelCodigo(code)
+        && esMiEmail(request.resource.data.socio_email)
+        && request.resource.data.keys().hasOnly(['socio_email', 'nombre', 'email_nuevo', 'creado_en', 'estado'])
+        && request.resource.data.nombre is string
+        && request.resource.data.nombre.size() <= 60
+        && request.resource.data.email_nuevo is string
+        && request.resource.data.email_nuevo.size() <= 100
+        && request.resource.data.email_nuevo.matches('^[^\\s@]+@[^\\s@]+[.][^\\s@]{2,}$')
+        && request.resource.data.email_nuevo != request.resource.data.socio_email
+        && request.resource.data.creado_en is int
+        && request.resource.data.estado == 'pendiente';
+      allow delete: if esSocioDelCodigo(code) && resource.data.estado == 'pendiente';
+    }
     match /portal_clientes/{clienteId} {
       allow read: if true;
       allow write: if isAdmin();
