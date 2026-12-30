@@ -3928,21 +3928,42 @@ function vEvolucion(){
   var mNames=['ENE','FEB','MAR','ABR','MAY','JUN','JUL','AGO','SEP','OCT','NOV','DIC'];
   var loanById={},i,j,k;
   for(i=0;i<ST.loans.length;i++)loanById[ST.loans[i].id]=ST.loans[i];
+  // Criterio por vista (igual para la barra, "vs mes anterior" y "Mejor mes"):
+  // - Ganancia (ip): solo lo que se cobra. Mes actual: activos ya cobrables (isCollectable);
+  //   mes cerrado: préstamos con un interés archivado real (sin el pago simbólico "Mes de apertura").
+  // - Capital y Préstamos (capital/count): TODOS los activos, como el encabezado ("N activos · $X").
+  //   Mes actual: status 'active'. Mes cerrado: la foto mensual ST.snapshots[mk] (activos al cerrar
+  //   ese mes); sin foto, se reconstruye con activoAlCierreDe.
+  function activoAlCierreDe(l,mk){
+    if(l.mes_comienzo&&l.mes_comienzo>mk)return false;
+    if(l.status==='active')return true;
+    var cm=mkFromFecha(l.fecha_cierre)||loanEndMk(l);
+    return !!cm&&cm>mk; // cerrado después de ese mes → seguía activo al cerrarlo
+  }
   var data=[];
   for(var mi=0;mi<months.length;mi++){
     var mk=months[mi];var totalIP=0,totalCap=0,cnt=0;
     if(mk===CURR_MK){
-      // Mes actual: solo los activos que ya se cobran (los que empezaron este mes no generan aún)
-      for(j=0;j<ST.loans.length;j++){var l=ST.loans[j];if(l.status==='active'&&isCollectable(l)){totalIP+=IPc(l);totalCap+=montoCOP(l);cnt++;}}
+      for(j=0;j<ST.loans.length;j++){
+        var l=ST.loans[j];if(l.status!=='active')continue;
+        totalCap+=montoCOP(l);cnt++;
+        if(isCollectable(l))totalIP+=IPc(l); // los que empezaron este mes no generan aún
+      }
     }else{
-      // Mes cerrado: préstamos con un interés archivado real (el pago simbólico "Mes de apertura" no cuenta)
       var arc=ST.archives[mk]||{};var lids=Object.keys(arc);
       for(k=0;k<lids.length;k++){
         var lid=lids[k];var pagos=arc[lid]||[];var hasInt=false;
         for(var p=0;p<pagos.length;p++){if(pagos[p].tipo==='interes'&&!esPagoApertura(pagos[p])){hasInt=true;break;}}
         if(!hasInt)continue;
         var loan=loanById[lid];if(!loan)continue;
-        totalIP+=IPc(loan);totalCap+=montoCOP(loan);cnt++;
+        totalIP+=IPc(loan);
+      }
+      var snap=ST.snapshots&&ST.snapshots[mk];
+      if(snap&&Object.keys(snap).length){
+        var ss=Object.keys(snap);
+        for(k=0;k<ss.length;k++){totalCap+=(+snap[ss[k]].capital||0);cnt+=(+snap[ss[k]].count||0);}
+      }else{
+        for(j=0;j<ST.loans.length;j++){if(activoAlCierreDe(ST.loans[j],mk)){totalCap+=montoCOP(ST.loans[j]);cnt++;}}
       }
     }
     var mIdx=parseInt(mk.split('-')[1])-1;
